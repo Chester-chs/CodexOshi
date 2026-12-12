@@ -40,7 +40,10 @@ window.widget.layout(value=>{
   codiSwitch.setAttribute('aria-checked',String(window.codiEnabled));codiLauncher.setAttribute('aria-checked',String(window.codiEnabled));
   if(!window.codiEnabled){feedbackAnimation?.cancel();details.hidden=true;speech.hidden=true;keyboardButton.setAttribute('aria-pressed','false');rectangle(codiLauncher,value.regions[0]);return;}
   widgetPosition=value.widget;width=value.regions[0].width;rectangle(button,value.regions[0]);
-  document.getElementById('character-stage').hidden=value.panelPreferences?.compactOnly===true;
+  const stage=document.getElementById('character-stage'),compactOnly=value.panelPreferences?.compactOnly===true;
+  // The hidden canvas cannot recompute the previous portrait's inline bounds.
+  if(compactOnly&&!stage.hidden)Object.assign(resident.querySelector('.compact-line').style,{left:'',right:'',width:''});
+  stage.hidden=compactOnly;
   const base=value.residentSize||value.regions[0],scale=Math.min(value.regions[0].width/base.width,value.regions[0].height/base.height);
   width=base.width;
   resident.style.width=base.width+'px';resident.style.height=base.height+'px';resident.style.transform=`scale(${scale})`;residentDocked=Boolean(value.docked);button.style.cursor=residentDocked?'pointer':'grab';
@@ -48,7 +51,7 @@ window.widget.layout(value=>{
   resident.style.left=(alignRight?value.regions[0].width-base.width*scale:0)+'px';
   document.getElementById('character-canvas').style.transformOrigin=alignRight?'100% 60%':'50% 60%';
   layoutDragging=Boolean(value.dragging);
-  document.getElementById('character-stage').style.transform=value.mirrored?'scaleX(-1)':'none';
+  stage.style.transform=value.mirrored?'scaleX(-1)':'none';
   window.resizeCharacter?.(base.width,base.height,alignRight,Boolean(value.mirrored));
   const opening=value.expanded&&details.hidden;
   if(opening)selectTab('quota');
@@ -109,7 +112,9 @@ function render(){
   if(!document.getElementById('character-stage').hidden)window.renderCharacter?.(quota);
   document.getElementById('window-label').textContent=view.compact.label;
   button.setAttribute('aria-label',text('{label}，剩余 {value}，点击对话，拖动移动',{label:view.compact.label,value:view.compact.text})+(view.compact.stale?' · '+text('数据待更新'):''));
-  document.getElementById('status').textContent=view.compact.text;
+  const status=document.getElementById('status');
+  status.textContent=view.compact.text;
+  status.classList.toggle('is-percent',Number.isFinite(view.compact.remainingPercent));
   const freshness=document.getElementById('freshness');freshness.hidden=!view.compact.stale;freshness.textContent=view.compact.freshness;freshness.title=text('数据待更新');freshness.setAttribute('aria-label',text('数据待更新'));
   document.getElementById('compact-track').hidden=!view.showCompactBar;
   bar(document.getElementById('compact-track'),document.getElementById('compact-fill'),view.compact.remainingPercent,view.compact.tone);

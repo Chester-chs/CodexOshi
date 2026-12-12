@@ -227,8 +227,11 @@ article{padding:18px;margin-bottom:14px}.card-row{margin:12px 0 14px;align-items
 #pin-control:has(:disabled){opacity:.55;cursor:wait}
 .compact-line{gap:4px;padding-left:6px;padding-right:5px;container-type:inline-size;container-name:quota-footer}
 .compact-line strong{min-width:calc(3ch + 1em)}
+/* Keep the measured digits and percent sign intact, even with a wider fallback font. */
+#status.is-percent{flex:0 0 max-content;max-width:none}
 @container quota-footer (max-width:170px){
   #status{font-size:12px;min-width:32px;flex:1}
+  #status.is-percent{flex-grow:1}
   #freshness{width:6px;height:6px;padding:0;font-size:0;line-height:0;border-radius:50%}
 }
 @container quota-footer (max-width:130px){#compact-track{display:none}}

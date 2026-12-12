@@ -4,6 +4,13 @@ This page records published CodexOshi versions. The project was called Codi thro
 
 这里记录已正式发布的 CodexOshi 版本；0.3.3 及以前的名称为 Codi。下载和安装请使用对应的 GitHub 发布页。
 
+## [0.3.14](https://github.com/Chester-chs/CodexOshi/releases/tag/v0.3.14) — 2026-12-12
+
+- Size numeric percentages to the actual text so wide fonts can display `100%` in narrow bars.
+- Keep the pin and settings controls visible on slim portraits. Clear the previous portrait's offsets when switching to bar-only mode.
+- 窄额度条按实际字宽为百分比留出空间，较宽的字体也能显示完整的 `100%`。
+- 细长立绘下保留图钉和设置按钮的空间。切换到“仅显示额度条”时清除立绘留下的偏移。
+
 ## [0.3.13](https://github.com/Chester-chs/CodexOshi/releases/tag/v0.3.13) — 2026-10-25
 
 - Keep the complete quota percentage visible, including `100%`, by reserving room for three digits and the percent sign. Let the progress bar shrink before the numeric label.

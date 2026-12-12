@@ -33,6 +33,20 @@ test('compact-only quota bar also shrinks with the host',async()=>{
   const h=await fixture();h.run('panelPreferences.compactOnly=true');resize(h,2560,1440);const full=region(h);resize(h,1280,720);const small=region(h);
   assert.equal(small.width,120);assert.equal(small.height,26);assert.equal(full.width,240);
 });
+
+test('narrow automatic portraits keep room for the footer without changing stored dimensions',async()=>{
+  const h=await fixture();resize(h,2560,1440);
+  h.ipc('character-size',{contentWidth:450,contentHeight:1000,targetHeight:180});
+  assert.equal(h.run('characterSize.width'),81);
+  assert.equal(h.layouts.at(-1).value.residentSize.width,126);
+  const full=region(h);
+  assert.deepEqual(full,{x:2560-24-126,y:1440-24-180,width:126,height:180});
+  await h.ipc('panel-dock',false);
+  assert.deepEqual(region(h),full);
+  h.run('dip={width:1280,height:720};updateShape()');
+  assert.equal(region(h).width,63);
+  assert.equal(h.layouts.at(-1).value.residentSize.width,126);
+});
 test('moving to a smaller display recalculates from original dimensions rather than compounding scale',async()=>{
   const h=await fixture();resize(h,1280,720);assert.equal(region(h).width,120);
   h.run('screen.getDisplayMatching=()=>({workAreaSize:{width:1280,height:720}})');resize(h,1280,720);assert.equal(region(h).width,240);

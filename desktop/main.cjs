@@ -83,7 +83,11 @@ function diagnostic(){
 }
 const docked=()=>panelPreferences.dockBottomRight!==false;
 const widgetEnabled=()=>panelPreferences.widgetEnabled!==false;
-const displaySize=(portrait=characterSize)=>panelPreferences.compactOnly?{width:Math.min(280,Math.max(180,portrait.width)),height:52}:portrait;
+function displaySize(portrait=characterSize){
+  if(panelPreferences.compactOnly)return {width:Math.min(280,Math.max(180,portrait.width)),height:52};
+  // Auto-sized artwork can be narrower than the 118px footer and its two 4px insets.
+  return {width:Math.max(126,portrait.width),height:portrait.height};
+}
 function displayReference(){
   try{return screen.getDisplayMatching(win.getBounds()).workAreaSize;}catch{return undefined;}
 }
@@ -305,7 +309,7 @@ app.whenReady().then(async()=>{
     if(event.sender!==win.webContents||dragging)return;
     defaultPlacement=true;widget=null;updateShape();
     if(docked()&&host.bounds&&host.visible!==false&&host.attached!==false&&dip.width>1&&dip.height>1){
-      const freeResident=residentSize(characterSize,dip.width,dip.height,false);
+      const freeResident=residentSize(displaySize(),dip.width,dip.height,false);
       freePosition=layout(null,dip.width,dip.height,false,0,freeResident).widget;
       fs.writeFileSync(path.join(data,'position.json'),JSON.stringify(freePosition));
     }
