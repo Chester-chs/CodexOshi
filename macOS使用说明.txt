@@ -1,35 +1,31 @@
-CodexOshi macOS 实验移植版
+CodexOshi macOS 实验版
 
-当前状态
-已实现 macOS 启动、原生窗口观察、透明区域点击穿透、Codex CLI 路径查找，
-修复角色与音效存储对 macOS 路径别名的误判。保留原项目角色、额度、Token 界面。
-Windows 自更新已在 Mac 上禁用。没有改动已安装的 Codex，也没有配置开机启动。
+安装和启动
 
-已验证
-1. Apple Silicon Mac 上 Swift 窗口观察程序编译成功。
-2. 原生程序实际运行，正确返回未授权辅助功能状态。
-3. 34 项核心测试通过：窗口状态解析、角色、音效、额度读取、Token 统计。
-4. JavaScript 和 shell 语法检查通过。
-5. Electron 已成功启动，应用截图显示占位角色、额度条和设置齿轮。
-6. 正常启动日志确认窗口可见，并通过 Codex app-server RPC 读取到额度。
+1. 准备好 Node.js 24+、npm 和 Xcode 命令行工具，打开 Codex 桌面版并登录。
+2. 在 GitHub Releases 下载 CodexOshi-macOS-Source-*.zip，解压后在该目录打开终端。
+3. 依次运行下面两条命令。安装时需要联网下载 Electron。
 
-尚未完成
-还需要验证点击、拖动、辅助功能授权后的跟随和设置面板交互。
-这不是已验收的正式 Mac 安装包；全套上游测试包含仅支持 Windows 的测试，未全通过。
-多显示器、全屏、Spaces 和窗口遮挡行为仍需实机验收。
-
-在项目目录的终端运行
 sh scripts/install-macos.sh
 sh scripts/start-macos.sh
 
-安装完成后也可以双击 Start-CodexOshi.command。终端按 Control-C 退出。
-初始显示占位角色，可以通过齿轮设置上传自己的图片。数据目录：~/.codex/codexoshi-macos。
-如果设置了 CODEX_HOME，则在该目录下的 codexoshi-macos 中保存。
+切回 Codex 即可看到挂件。第一次显示占位角色，点击齿轮可以上传立绘。
+之后也能通过 Start-CodexOshi.command 启动。保持终端打开，按 Control-C 停止。
 
-窗口跟随权限
-系统设置 > 隐私与安全性 > 辅助功能，添加本目录下
-desktop/macos/window-observer。未授权时使用主显示器独立悬浮模式。
-授权后跟随第一个未最小化的 Codex 窗口。无需屏幕录制权限。
+窗口跟随
 
-不包含签名、公证、DMG、开机启动和 macOS 自动更新。
-请保留此文件夹，后续可继续调试、完善和打包。
+在「系统设置 → 隐私与安全性 → 辅助功能」中添加解压目录下的
+desktop/macos/window-observer。无需屏幕录制权限。
+未授权时，挂件在 Codex 位于前台时按主屏工作区定位，无法获取精确的窗口边界或最小化状态。
+切换到其他应用时挂件隐藏，暂停新的额度读取和索引。观察程序退出后会自动尝试重连。
+
+更新和数据
+
+数据保存在 ~/.codex/codexoshi-macos。若设置了 CODEX_HOME，数据位于其下的 codexoshi-macos。
+更新时先停止旧版，再到新版本目录重复安装和启动。目录或程序变更后请核对辅助功能授权。
+本版为源码包，未签名和公证，不包含 DMG、开机自启或自动更新。
+
+验证范围
+
+自动检查在 Apple 芯片和 Intel 的 macOS 上编译观察程序、启动 Electron，用模拟窗口和示例额度测试交互。
+真实 Codex 授权跟随、多显示器、全屏和 Spaces 工作区切换仍需实机验证。

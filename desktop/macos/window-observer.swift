@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Darwin
 
 func emit(_ value: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: value),
@@ -14,11 +15,18 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 func sample() {
-    guard AXIsProcessTrusted() else { emit(["mode": "permission"]); return }
-    guard let target = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.openai.codex" }), !target.isHidden else {
+    let workspace = NSWorkspace.shared
+    let front = workspace.frontmostApplication?.processIdentifier
+    // The widget itself becomes frontmost when its settings have keyboard focus.
+    guard let target = workspace.runningApplications.first(where: {
+        $0.bundleIdentifier?.lowercased() == "com.openai.codex" && !$0.isHidden &&
+            (front == $0.processIdentifier || front == getppid())
+    }) else {
         emit(["mode": "hidden"]); return
     }
+    guard AXIsProcessTrusted() else { emit(["mode": "permission"]); return }
     let app = AXUIElementCreateApplication(target.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 0.5)
     guard let windows = attribute(app, kAXWindowsAttribute) as? [AXUIElement],
           let window = windows.first(where: { (attribute($0, kAXMinimizedAttribute) as? Bool) != true }),
           let rawPosition = attribute(window, kAXPositionAttribute),
@@ -33,5 +41,7 @@ func sample() {
     emit(["mode": "attached", "bounds": ["x": position.x, "y": position.y, "width": size.width, "height": size.height]])
 }
 sample()
-Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in sample() }
-RunLoop.main.run()
+if !CommandLine.arguments.contains("--once") {
+    Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in sample() }
+    RunLoop.main.run()
+}

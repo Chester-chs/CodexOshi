@@ -28,7 +28,14 @@ test('a destroyed widget cannot start another update even with its former sender
   assert.deepEqual(await fs.readdir(f.data),[]);
 });
 
-test('only the widget renderer can trigger dead-worker recovery through a state read',async t=>{
+const windowsUpdater=process.platform==='darwin'?test.skip:test;
+test('macOS only offers manual updates to the trusted renderer',{skip:process.platform!=='darwin'},async t=>{
+  const f=await fixture(t),event={sender:f.win.webContents};
+  assert.equal(f.call('update-read',event).status,'manual');
+  assert.deepEqual(f.call('update-start',event),{ok:false,error:'unsupported_installation'});
+  assert.deepEqual(await fs.readdir(f.data),[]);
+});
+windowsUpdater('only the widget renderer can trigger dead-worker recovery through a state read',async t=>{
   const f=await fixture(t),jobDir=path.join(f.data,'updates','interrupted');
   await fs.mkdir(jobDir,{recursive:true});
   await fs.writeFile(path.join(f.data,'update-pending.json'),JSON.stringify({jobDir}));
@@ -40,12 +47,12 @@ test('only the widget renderer can trigger dead-worker recovery through a state 
   assert.equal(await fs.readFile(path.join(f.data,'stop.request'),'utf8'),'update');
 });
 
-test('trusted update reads expose public state without process ids or installation paths',async t=>{
+windowsUpdater('trusted update reads expose public state without process ids or installation paths',async t=>{
   const f=await fixture(t,{status:'complete',version:'0.3.0',updatedAt:123,ownerPid:process.pid,jobDir:'C:\\private\\job',error:'private diagnostics'});
   assert.deepEqual(f.call('update-read',{sender:f.win.webContents}),{status:'complete',version:'0.3.0',updatedAt:123});
 });
 
-test('renderer-supplied update paths and versions cannot bypass installation validation',async t=>{
+windowsUpdater('renderer-supplied update paths and versions cannot bypass installation validation',async t=>{
   // With no receipt or launcher this must fail before network/download/handoff.
   const f=await fixture(t),event={sender:f.win.webContents};
   const result=f.call('update-start',event,{data:'C:\\injected',appRoot:'C:\\injected',version:'999.0.0',url:'https://example.invalid/payload',platform:'win32'});

@@ -9,6 +9,8 @@ Press the portrait and it squishes immediately. Release to see it spring back, p
 
 **Windows x64** users can update in **Settings → Quota → Check for updates → Update now**. For a new installation or repair, choose the EXE with Node.js included or extract the entire lightweight ZIP if you have Node.js 24+, npm and Git. Both require internet access. The EXE is unsigned. See the [Windows maintenance guide](https://github.com/Chester-chs/CodexOshi/blob/v0.3.15/docs/guide.md#stop-start-or-uninstall-on-windows) before uninstalling an upgraded copy. The experimental macOS port uses manual updates.
 
+**macOS** users can extract `CodexOshi-macOS-Source-0.3.15.zip` and follow the [Mac guide](https://github.com/Chester-chs/CodexOshi/blob/v0.3.15/README.macOS.md). The widget now waits for the first window observation before placing a saved portrait and hides when you switch apps. This experimental build needs Node.js 24+, npm and Xcode Command Line Tools. It is unsigned.
+
 ## 中文
 
 按下立绘会立刻轻轻压扁，松开后回弹、播放选定的音效并显示第一句对话。额度条保持原位。点击气泡切换下一句。
@@ -18,4 +20,6 @@ Press the portrait and it squishes immediately. Release to see it spring back, p
 - 透明留白不再导致多余避让，取消固定后保持当前大小。Windows 上切换到其他应用会暂停新的额度读取和索引。
 - 安装中断、卸载后可重试，保留已有源码。旧更新记录不再隐藏可用的更新。
 
-已安装用户可在 **设置 → 额度管理 → 检查更新 → 一键更新** 升级。首次安装或修复可选自带 Node.js 的 Windows x64 EXE，已有 Node.js 24+、npm 和 Git 可选轻量 ZIP，完整解压后运行 `Install-CodexOshi.cmd`。两种安装均需联网，EXE 暂未签名。升级后如需卸载，请使用[新版维护指南](https://github.com/Chester-chs/CodexOshi/blob/v0.3.15/docs/guide.zh-CN.md#windows-停止启动与卸载)中的脚本。实验性 macOS 版需手动更新。
+**Windows x64** 已安装用户可在 **设置 → 额度管理 → 检查更新 → 一键更新** 升级。首次安装或修复可选自带 Node.js 的 EXE，已有 Node.js 24+、npm 和 Git 可选轻量 ZIP，完整解压后运行 `Install-CodexOshi.cmd`。两种安装均需联网，EXE 暂未签名。升级后如需卸载，请使用[新版维护指南](https://github.com/Chester-chs/CodexOshi/blob/v0.3.15/docs/guide.zh-CN.md#windows-停止启动与卸载)中的脚本。
+
+**macOS** 请下载 `CodexOshi-macOS-Source-0.3.15.zip`，解压后按包内《macOS使用说明》操作。修复启动时副屏位置偏移，切到其他应用时隐藏挂件。实验性源码版需要 Node.js 24+、npm 和 Xcode 命令行工具，未签名，需手动更新。

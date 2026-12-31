@@ -321,8 +321,8 @@ app.whenReady().then(async()=>{
     setActivity(active&&widgetEnabled());
     if(active&&host.bounds){
       dip=viewport(host.bounds.width,host.bounds.height,host.dpi);
-      if(isMac)win.setPosition(Math.round(host.bounds.x),Math.round(host.bounds.y),false);
-      if(win.getSize()[0]!==dip.width || win.getSize()[1]!==dip.height) win.setSize(dip.width,dip.height,false);
+      if(isMac)win.setBounds({x:Math.round(host.bounds.x),y:Math.round(host.bounds.y),width:dip.width,height:dip.height},false);
+      else if(win.getSize()[0]!==dip.width || win.getSize()[1]!==dip.height) win.setSize(dip.width,dip.height,false);
       updateShape();
     }
     updateMouseReception();
@@ -457,7 +457,7 @@ app.whenReady().then(async()=>{
   }
   const pipeName='codex-quota-widget-'+process.pid+'-'+crypto.randomBytes(12).toString('hex');
   const token=crypto.randomBytes(32).toString('hex');
-  bridge=net.createServer(socket=>{
+  if(!isMac)bridge=net.createServer(socket=>{
     let pending='';socket.setEncoding('utf8');
     socket.on('data',chunk=>{
       if(quitting||win.isDestroyed()){socket.destroy();return;}
@@ -499,7 +499,12 @@ app.whenReady().then(async()=>{
     },500);
   });
   if(isMac){
-    macFollower=require('./macos/follower.cjs').follow({screen,onState:state=>{host=state;sync();}});
+    macFollower=require('./macos/follower.cjs').follow({screen,onState:state=>{
+      if(quitting||win.isDestroyed())return;
+      if(host===state&&win.isVisible()===(ready&&state.visible))return;
+      host=state;sync();
+    }});
+    screen.on('display-metrics-changed',()=>sync());
     win.on('blur',()=>{if(!dragging&&!panelResizing)dismiss();});
     app.on('before-quit',()=>macFollower?.close());
   }

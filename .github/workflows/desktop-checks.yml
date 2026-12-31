@@ -1,0 +1,92 @@
+name: Desktop checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test Windows, installers and update recovery
+        run: node --test --test-concurrency=2 tests/*.test.cjs
+      - name: Exercise quota layouts and portrait input in Electron
+        shell: pwsh
+        run: |
+          npm ci --include=dev --no-audit --no-fund --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CODI_TEST_ELECTRON=(Resolve-Path 'node_modules/electron/dist/electron.exe').Path
+          $env:CODEX_HOME=Join-Path $env:RUNNER_TEMP 'oshi-data'
+          node tests/footer-percent-native.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $output=Join-Path $env:RUNNER_TEMP 'oshi-interaction'
+          $proc=Start-Process -FilePath $env:CODI_TEST_ELECTRON -WindowStyle Hidden -ArgumentList @('tests/single-character-ui-smoke.cjs','--output',('"' + $output + '"')) -PassThru
+          if (-not $proc.WaitForExit(90000)) { throw 'Electron did not exit' }
+          if ($proc.ExitCode -ne 0) {
+            Get-Content -LiteralPath (Join-Path $output 'error.txt') -ErrorAction SilentlyContinue
+            throw 'Portrait interaction failed'
+          }
+          $result=Get-Content -LiteralPath (Join-Path $output 'single-character-ui.json') -Raw | ConvertFrom-Json
+          if ($result.passed -ne $true) { throw 'Missing interaction evidence' }
+          Write-Output 'Passed press, release, quick taps, image upload and resizing'
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Unpack the macOS source distribution and compile the native helper
+        shell: bash
+        run: |
+          git archive --format=zip --prefix=CodexOshi/ --output="$RUNNER_TEMP/oshi.zip" HEAD
+          unzip -q "$RUNNER_TEMP/oshi.zip" -d "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/CodexOshi"
+          test -x Start-CodexOshi.command
+          for script in Start-CodexOshi.command scripts/*-macos.sh; do sh -n "$script"; done
+          sh scripts/install-macos.sh
+          node -e "const {execFileSync}=require('node:child_process'); const line=execFileSync('desktop/macos/window-observer',['--once'],{encoding:'utf8',timeout:10000}); require('node:assert/strict').ok(require('./desktop/macos/follower.cjs').parseState(line)); console.log(process.arch, JSON.parse(line).mode)"
+      - name: Run Mac and shared tests
+        shell: bash
+        run: |
+          export CODEX_HOME="$(mktemp -d)"
+          cd "$RUNNER_TEMP/CodexOshi"
+          files=()
+          for file in tests/*.test.cjs; do
+            case "$file" in
+              tests/nodegit-installer.*|tests/scheduled-start.*|tests/scheduled-task-settings.*|tests/supervisor-bridge.*|tests/update-worker.*|tests/update-worker-native.*) continue ;;
+            esac
+            files+=("$file")
+          done
+          node --test --test-concurrency=2 "${files[@]}"
+      - name: Launch the actual app and exercise the renderer with a simulated Codex host
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/CodexOshi"
+          export CODEX_HOME="$(mktemp -d)"
+          ./Start-CodexOshi.command --smoke-test
+          grep -q 'smoke-complete' "$CODEX_HOME/codexoshi-macos/lifecycle.log"
+          node_modules/electron/dist/Electron.app/Contents/MacOS/Electron tests/macos-ui-smoke.cjs

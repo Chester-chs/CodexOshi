@@ -98,7 +98,7 @@ function Install-CodiRuntime([string]$Root,[string]$Node,[string]$Runtime) {
     Copy-Item -LiteralPath (Join-Path $Root 'package.json'),(Join-Path $Root 'package-lock.json') -Destination $Runtime
     Push-Location -LiteralPath $Runtime
     try {
-        & $Node $npmCli --prefix $Runtime --cache (Join-Path $DataRoot 'npm-cache') ci --ignore-scripts --no-audit --no-fund
+        & $Node $npmCli --prefix $Runtime --cache (Join-Path $DataRoot 'npm-cache') ci --ignore-scripts --include=dev --no-audit --no-fund
         if ($LASTEXITCODE) { throw 'Runtime dependency installation failed. Rerun setup to retry.' }
         & $Node (Join-Path $Runtime 'node_modules\electron\install.js')
         if ($LASTEXITCODE -or -not [IO.File]::Exists((Join-Path $Runtime 'node_modules\electron\dist\electron.exe'))) { throw 'Electron download failed. Rerun setup to retry.' }
