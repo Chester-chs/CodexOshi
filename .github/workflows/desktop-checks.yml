@@ -22,6 +22,7 @@ jobs:
       - name: Test Windows, installers and update recovery
         run: node --test --test-concurrency=2 tests/*.test.cjs
       - name: Exercise quota layouts and portrait input in Electron
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           npm ci --include=dev --no-audit --no-fund --ignore-scripts
@@ -59,6 +60,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Unpack the macOS source distribution and compile the native helper
+        id: installed
         shell: bash
         run: |
           git archive --format=zip --prefix=CodexOshi/ --output="$RUNNER_TEMP/oshi.zip" HEAD
@@ -76,13 +78,14 @@ jobs:
           files=()
           for file in tests/*.test.cjs; do
             case "$file" in
-              tests/nodegit-installer.*|tests/scheduled-start.*|tests/scheduled-task-settings.*|tests/supervisor-bridge.*|tests/update-worker.*|tests/update-worker-native.*) continue ;;
+              # These invoke Windows PowerShell, Task Scheduler or the .NET Framework C# compiler.
+              tests/nodegit-installer.*|tests/scheduled-start.*|tests/scheduled-task-settings.*|tests/supervisor-bridge.*|tests/update-download.*|tests/update-worker.*|tests/update-worker-native.*) continue ;;
             esac
             files+=("$file")
           done
           node --test --test-concurrency=2 "${files[@]}"
       - name: Launch the actual app and exercise the renderer with a simulated Codex host
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         shell: bash
         run: |
           cd "$RUNNER_TEMP/CodexOshi"

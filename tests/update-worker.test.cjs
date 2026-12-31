@@ -7,7 +7,7 @@ function fixture(run){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'codi-updat
 test('start resolution follows a valid installed release using the explicit data directory and rejects an outside release',()=>fixture(dir=>{
   const data=path.join(dir,'custom data'),release=path.join(data,'releases','0.2.0-aaaaaaaaaaaa');fs.mkdirSync(path.join(release,'desktop'),{recursive:true});fs.writeFileSync(path.join(release,'desktop','supervisor.ps1'),'');
   fs.writeFileSync(path.join(data,'installation.json'),JSON.stringify({sourceRoot:root,activeRoot:release}));
-  let script=`. ${quote(path.join(root,'scripts','common.ps1'))}; $actual=Get-CodiActiveRoot -DataDirectory ${quote(data)} -FallbackRoot ${quote(root)}; if($actual -ne ${quote(release)}) { throw 'Valid release ignored' };`;
+  let script=`. ${quote(path.join(root,'scripts','common.ps1'))}; $actual=Get-CodiActiveRoot -DataDirectory ${quote(data)} -FallbackRoot ${quote(root)}; if($actual -ne [IO.Path]::GetFullPath(${quote(release)})) { throw 'Valid release ignored' };`;
   script+=`Write-JsonAtomic ${quote(path.join(data,'installation.json'))} @{sourceRoot=${quote(root)};activeRoot=${quote(dir)}}; if((Get-CodiActiveRoot -DataDirectory ${quote(data)} -FallbackRoot ${quote(root)}) -ne ${quote(root)}) { throw 'Outside release accepted' }`;
   powershell(script);
 }));
@@ -31,7 +31,7 @@ test('updating after a reinstall keeps the old release untouched and recovers th
   f.write(previous,'user copy');
   powershell(harness(f,'Invoke-CodiUpdate'));
   const receipt=JSON.parse(fs.readFileSync(path.join(f.data,'installation.json')));
-  assert.equal(receipt.activeRoot,path.join(f.data,'releases','0.2.0-setup-'+id.replaceAll('-','')));
+  assert.equal(receipt.activeRoot,path.join(fs.realpathSync.native(f.data),'releases','0.2.0-setup-'+id.replaceAll('-','')));
   assert.equal(fs.readFileSync(previous,'utf8'),'user copy');
   f.write(path.join(f.data,'update-pending.json'),JSON.stringify({jobDir:f.job}));
   powershell(harness(f,`Invoke-CodiUpdate; if($script:startedRoot -ne ${quote(receipt.activeRoot)}) { throw 'Recovered wrong root' }`));

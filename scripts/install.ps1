@@ -108,7 +108,7 @@ function Install-CodiRuntime([string]$Root,[string]$Node,[string]$Runtime) {
 
 $context=Get-CodiInstallContext
 $stable=$context.StableRoot
-if (-not $FromPackage -and $SourceRoot -ine $stable) { throw 'Install only from the stable source directory: ~/plugins/codex-quota-widget' }
+if (-not $FromPackage -and (Get-CodiFullPath $SourceRoot) -ine (Get-CodiFullPath $stable)) { throw 'Install only from the stable source directory: ~/plugins/codex-quota-widget' }
 $version=Get-CodiInstallVersion $SourceRoot
 $packageVersion=if ($FromPackage -and $SourceRoot -ine $stable -and [IO.Path]::GetFileName($SourceRoot) -eq 'app' -and ($SystemNode -or $BundledNodeRoot)) { $version }
 if ($FromPackage) {

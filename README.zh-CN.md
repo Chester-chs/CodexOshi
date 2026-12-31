@@ -54,6 +54,6 @@
 
 图片留在本机；token 图表统计本机现有会话，并非账户总量。挂件读取用量，不生成模型回复，也**不会使用重置卡**。请使用有权使用的角色素材。
 
-[详细使用与卸载](docs/guide.zh-CN.md) · [实验性 macOS 说明](macOS使用说明.txt) · [MIT 许可证](LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.md)
+[详细使用与卸载](docs/guide.zh-CN.md) · [实验性 macOS 说明](README.macOS.zh-CN.txt) · [MIT 许可证](LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.md)
 
 感谢 [@dennis940](https://github.com/dennis940) 贡献实验性 macOS 移植。

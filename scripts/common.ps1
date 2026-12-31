@@ -1,6 +1,19 @@
 $ErrorActionPreference = 'Stop'
+function Get-CodiFullPath([string]$Path) {
+    # On Windows PowerShell GetFullPath expands 8.3 names inconsistently
+    # when the final directory has not been created yet. Resolve its existing
+    # ancestors first so the same path stays stable through setup and rollback.
+    $full=[IO.Path]::GetFullPath($Path)
+    if ($full.Contains('~') -and -not [IO.Directory]::Exists($full) -and -not [IO.File]::Exists($full)) {
+        $parent=[IO.Path]::GetDirectoryName($full)
+        if ($parent -and $parent.Contains('~')) {
+            return [IO.Path]::Combine((Get-CodiFullPath $parent),[IO.Path]::GetFileName($full))
+        }
+    }
+    return $full
+}
 $SourceRoot = Split-Path -Parent $PSScriptRoot
-$CodexRoot = if ($env:CODEX_HOME) { [IO.Path]::GetFullPath($env:CODEX_HOME) } else { Join-Path $env:USERPROFILE '.codex' }
+$CodexRoot = if ($env:CODEX_HOME) { Get-CodiFullPath $env:CODEX_HOME } else { Get-CodiFullPath (Join-Path $env:USERPROFILE '.codex') }
 $DataRoot = Join-Path $CodexRoot 'codex-quota-widget'
 $Utf8 = New-Object Text.UTF8Encoding($false)
 function Write-CodiBytesAtomic($Path,[byte[]]$Bytes) {
@@ -24,8 +37,8 @@ function Get-CodexExecutable {
 function Assert-CodiChildPath {
     param([string]$Path,[string]$Parent)
     if (-not $Path -or -not $Parent) { throw 'A bounded path is required.' }
-    $full=[IO.Path]::GetFullPath($Path).TrimEnd('\','/')
-    $base=[IO.Path]::GetFullPath($Parent).TrimEnd('\','/')
+    $full=(Get-CodiFullPath $Path).TrimEnd('\','/')
+    $base=(Get-CodiFullPath $Parent).TrimEnd('\','/')
     if (-not $full.StartsWith($base+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Path is outside its allowed directory.' }
     $item=$full
     while ($item.Length -ge $base.Length) {
@@ -40,8 +53,9 @@ function Get-CodiActiveRoot {
     try {
         $receipt=Get-Content -LiteralPath (Join-Path $DataDirectory 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($receipt.activeRoot) {
-            $root=Assert-CodiChildPath $receipt.activeRoot (Join-Path $DataDirectory 'releases')
-            if ((Split-Path -Parent $root) -ne (Join-Path $DataDirectory 'releases')) { throw 'Release must be a direct child.' }
+            $releases=Get-CodiFullPath (Join-Path $DataDirectory 'releases')
+            $root=Assert-CodiChildPath $receipt.activeRoot $releases
+            if ((Split-Path -Parent $root) -ne $releases) { throw 'Release must be a direct child.' }
             if (Test-Path -LiteralPath (Join-Path $root 'desktop\supervisor.ps1') -PathType Leaf) { return $root }
         }
     } catch { }
@@ -137,8 +151,8 @@ function Start-CodiMonitor {
         # Do not take over an unrelated task or silently revert to a child owned
         # by Codex's process job. Such children can disappear when Codex closes.
         $actions=@($task.Actions)
-        $native=[IO.Path]::GetFullPath((Join-Path $DataDirectory 'native'))
-        if ($actions.Count -ne 1 -or (Split-Path -Parent $actions[0].Execute) -ine $native -or
+        $native=Get-CodiFullPath (Join-Path $DataDirectory 'native')
+        if ($actions.Count -ne 1 -or -not $actions[0].Execute -or (Get-CodiFullPath (Split-Path -Parent $actions[0].Execute)) -ine $native -or
             (Split-Path -Leaf $actions[0].Execute) -notmatch '^QuotaLauncher-[A-Fa-f0-9]{16}\.exe$' -or
             -not $actions[0].Arguments.EndsWith(('--data "'+$DataDirectory+'"'),[StringComparison]::OrdinalIgnoreCase)) {
             throw 'The Codex Quota Widget task does not belong to this installation.'

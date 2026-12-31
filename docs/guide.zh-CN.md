@@ -49,7 +49,7 @@
 - 初次安装需要联网：安装包自带一份 Node.js 24，并下载 Electron。不会修改系统级 Node 安装或 PATH。
 - 账户额度读取和版本检查需要联网，无需另外填写 API Key。
 
-Windows 安装包无需 MSVC 或额外的 C# SDK。[实验性 macOS 版本](../macOS使用说明.txt) 需手动安装和更新。暂不支持 Linux。
+Windows 安装包无需 MSVC 或额外的 C# SDK。[实验性 macOS 版本](../README.macOS.zh-CN.txt) 需手动安装和更新。暂不支持 Linux。
 
 **使用完整 Windows 安装包不必单独安装 Git 或 Node.js。** 如果电脑已有带 npm 的 Node.js 24+ 和 Git，也可以选择更小的 ZIP 安装包，直接复用现有工具。
 
@@ -182,7 +182,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\verify.ps1 -Nati
 
 ## 贡献者
 
-- [@dennis940](https://github.com/dennis940) — 贡献了实验性 macOS 源码移植，包括启动脚本、原生窗口观察程序和平台兼容调整（[PR #1](https://github.com/Chester-chs/CodexOshi/pull/1)）。安装方式与验收范围见 [macOS 使用说明](../macOS使用说明.txt)；原生交互仍待真机验证。
+- [@dennis940](https://github.com/dennis940) — 贡献了实验性 macOS 源码移植，包括启动脚本、原生窗口观察程序和平台兼容调整（[PR #1](https://github.com/Chester-chs/CodexOshi/pull/1)）。安装方式与验收范围见 [macOS 使用说明](../README.macOS.zh-CN.txt)；原生交互仍待真机验证。
 
 ## 许可证
 

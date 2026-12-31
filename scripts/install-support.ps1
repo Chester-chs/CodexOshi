@@ -243,11 +243,13 @@ function Restart-CodiPreviousMonitor($Context,$Monitor) {
 function Test-CodiInstallCopy([string]$Expected,[string]$Existing) {
     if (-not [IO.Directory]::Exists($Existing)) { return $false }
     Assert-CodiInstallTree $Existing
+    $Expected=[IO.Path]::GetFullPath($Expected).TrimEnd('\','/')
     $files=[IO.Directory]::GetFiles($Expected,'*',[IO.SearchOption]::AllDirectories)
     if ($files.Length -ne [IO.Directory]::GetFiles($Existing,'*',[IO.SearchOption]::AllDirectories).Length) { return $false }
     $sha=[Security.Cryptography.SHA256]::Create()
     try {
         foreach ($file in $files) {
+            if (-not $file.StartsWith($Expected+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected installation file path.' }
             $other=[IO.Path]::Combine($Existing,$file.Substring($Expected.Length+1))
             if (-not [IO.File]::Exists($other) -or ([IO.FileInfo]$file).Length -ne ([IO.FileInfo]$other).Length) { return $false }
             $source=[IO.File]::OpenRead($file)

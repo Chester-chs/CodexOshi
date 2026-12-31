@@ -22,4 +22,4 @@ Press the portrait and it squishes immediately. Release to see it spring back, p
 
 **Windows x64** 已安装用户可在 **设置 → 额度管理 → 检查更新 → 一键更新** 升级。首次安装或修复可选自带 Node.js 的 EXE，已有 Node.js 24+、npm 和 Git 可选轻量 ZIP，完整解压后运行 `Install-CodexOshi.cmd`。两种安装均需联网，EXE 暂未签名。升级后如需卸载，请使用[新版维护指南](https://github.com/Chester-chs/CodexOshi/blob/v0.3.15/docs/guide.zh-CN.md#windows-停止启动与卸载)中的脚本。
 
-**macOS** 请下载 `CodexOshi-macOS-Source-0.3.15.zip`，解压后按包内《macOS使用说明》操作。修复启动时副屏位置偏移，切到其他应用时隐藏挂件。实验性源码版需要 Node.js 24+、npm 和 Xcode 命令行工具，未签名，需手动更新。
+**macOS** 请下载 `CodexOshi-macOS-Source-0.3.15.zip`，解压后按包内的 `README.macOS.zh-CN.txt` 操作。修复启动时副屏位置偏移，切到其他应用时隐藏挂件。实验性源码版需要 Node.js 24+、npm 和 Xcode 命令行工具，未签名，需手动更新。

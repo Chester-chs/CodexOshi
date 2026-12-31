@@ -6,10 +6,13 @@ if ([IO.Path]::GetFileName($Root) -notmatch '^codexoshi-setup-[a-z0-9]+$' -or $e
 $repo=Split-Path -Parent $PSScriptRoot
 $app=Join-Path $Root 'app'
 $source=Join-Path $env:USERPROFILE 'plugins\codex-quota-widget'
-$data=Join-Path $env:CODEX_HOME 'codex-quota-widget'
+# Model the absolute paths the launcher writes into recovery manifests even
+# when Node passed an abbreviated TEMP. Keep the original environment for setup.
+$homePath=Join-Path ([IO.Path]::GetFullPath($Root)) ([IO.Path]::GetFileName($env:CODEX_HOME))
+$data=Join-Path $homePath 'codex-quota-widget'
 $receipt=Join-Path $data 'installation.json'
 $market=Join-Path $env:USERPROFILE '.agents\plugins\marketplace.json'
-$cache=Join-Path $env:CODEX_HOME 'plugins\cache\personal\codex-quota-widget\0.1.0'
+$cache=Join-Path $homePath 'plugins\cache\personal\codex-quota-widget\0.1.0'
 $setup=Join-Path $app 'scripts\install-package.ps1'
 $utf8=New-Object Text.UTF8Encoding($false)
 function Write-Fixture($Path,$Text) {

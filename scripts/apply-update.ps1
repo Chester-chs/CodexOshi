@@ -1,7 +1,7 @@
 param([Parameter(Mandatory=$true)][string]$DataDir,[Parameter(Mandatory=$true)][string]$JobDir)
 . (Join-Path $PSScriptRoot 'common.ps1')
-$DataDir=[IO.Path]::GetFullPath($DataDir).TrimEnd('\','/')
-$JobDir=[IO.Path]::GetFullPath($JobDir).TrimEnd('\','/')
+$DataDir=(Get-CodiFullPath $DataDir).TrimEnd('\','/')
+$JobDir=(Get-CodiFullPath $JobDir).TrimEnd('\','/')
 
 function Set-UpdateState($Status,$Version,$ErrorCode) {
     $state=@{status=$Status;version=$Version;updatedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();ownerPid=$PID}
@@ -20,6 +20,9 @@ function Get-UpdatePlan {
     if ($plan.version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$' -or $plan.version.Length -gt 100 -or $plan.commit -notmatch '^[a-f0-9]{40}$') { throw 'Invalid update identity.' }
     $app=Assert-CodiChildPath $plan.appRoot $bounded
     if ($app -ne (Join-Path $bounded 'app')) { throw 'Invalid staged application path.' }
+    # Get-ChildItem returns long names. Slice relative paths from the validated
+    # long root, never from the possibly abbreviated path supplied by Node.
+    $plan.appRoot=$app
     if ($plan.runtimeRoot -and (Assert-CodiChildPath $plan.runtimeRoot $bounded) -ne (Join-Path $bounded 'runtime')) { throw 'Invalid staged runtime path.' }
     $receipt=Get-Content -LiteralPath (Join-Path $DataDir 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($receipt.marketplace -notmatch '^[A-Za-z0-9_-]{1,100}$') { throw 'Invalid marketplace identity.' }
@@ -219,6 +222,7 @@ function Invoke-CodiUpdate {
         if ($plan.cacheRoot) {
             Assert-UpdateTree $plan.cacheRoot
             foreach ($file in Get-ChildItem -LiteralPath $plan.appRoot -Recurse -Force -File) {
+                if (-not $file.FullName.StartsWith($plan.appRoot+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected staged file path.' }
                 $relative=$file.FullName.Substring($plan.appRoot.Length+1)
                 if ($relative -match '^(?:\.git|node_modules)(?:[\\/]|$)') { throw 'Release contains unsupported development files.' }
                 $target=Assert-CodiChildPath (Join-Path $plan.cacheRoot $relative) $plan.cacheRoot
