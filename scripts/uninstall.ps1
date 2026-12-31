@@ -1,15 +1,23 @@
 . (Join-Path $PSScriptRoot 'common.ps1')
-& (Join-Path $PSScriptRoot 'stop.ps1')
-$task=Get-ScheduledTask -TaskName 'Codex Quota Widget' -ErrorAction SilentlyContinue
-if ($task) { Unregister-ScheduledTask -TaskName 'Codex Quota Widget' -Confirm:$false }
-$receiptFile=Join-Path $DataRoot 'installation.json'
-if (-not (Test-Path -LiteralPath $receiptFile)) { throw 'Installation receipt missing; marketplace left unchanged.' }
-$receipt=Get-Content -LiteralPath $receiptFile -Raw | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'install-support.ps1')
+$context=Get-CodiInstallContext -Removing
 $codex=Get-CodexExecutable
-& $codex plugin remove ('codex-quota-widget@'+$receipt.marketplace)
-if ($LASTEXITCODE) { throw 'Codex plugin removal failed.' }
-$marketFile=Join-Path $env:USERPROFILE '.agents\plugins\marketplace.json'
-$market=Get-Content -LiteralPath $marketFile -Raw | ConvertFrom-Json
-$market.plugins=@($market.plugins | Where-Object name -ne 'codex-quota-widget')
-Write-JsonAtomic $marketFile $market
-Write-Output 'Plugin removed. User data has been retained.'
+$lock=Enter-CodiInstallLock
+try {
+    Get-CodiInstallRecovery
+    # A locked Codex MCP cache can make plugin removal fail. Leave startup
+    # and the marketplace intact until the CLI confirms removal.
+    & $codex plugin remove ('codex-quota-widget@'+$context.Receipt.marketplace)
+    if ($LASTEXITCODE) { throw 'Codex plugin removal failed. Close Codex fully and rerun uninstall.' }
+    $context=Get-CodiCurrentContext $context
+    & (Join-Path $PSScriptRoot 'stop.ps1')
+    if ($context.Task -and (Get-CodiInstallTask $context.StableRoot $context.CacheRoot $context.ActiveRoot)) {
+        Unregister-ScheduledTask -TaskName 'Codex Quota Widget' -TaskPath '\' -Confirm:$false
+    }
+    $market=(Get-CodiCurrentContext $context).Market
+    if (@($market.plugins | Where-Object name -eq 'codex-quota-widget').Count) {
+        $market.plugins=@($market.plugins | Where-Object name -ne 'codex-quota-widget')
+        Write-JsonAtomic $context.MarketPath $market
+    }
+    Write-Output 'Plugin removed. User data has been retained.'
+} finally { $lock.Dispose() }

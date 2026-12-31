@@ -6,8 +6,8 @@ const path=require('node:path');
 const fs=require('node:fs');
 const net=require('node:net');
 const crypto=require('node:crypto');
-const {shape,viewport,layout,snap,residentSize,inputInset,COMPACT}=require('./geometry.cjs');
-const {portraitSize}=require('./ui/portrait-size.js');
+const {shape,viewport,layout,snap,residentSize,inputInset,compactSpace,projectSurface,maskIntersects,measuredSurface,COMPACT,EDGE}=require('./geometry.cjs');
+const {portraitSize,portraitFrame,portraitFooter,stageHeight}=require('./ui/portrait-size.js');
 const {QuotaReader}=require('../runtime/quota.cjs');
 const {Worker}=require('node:worker_threads');
 const {visibility}=require('./visibility.cjs');
@@ -30,10 +30,10 @@ app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 let win,ready=false,host={},region=[{x:0,y:0,width:1,height:1}],widget=null,clicks=0,dragging=false;
 let dip={width:1,height:1};
-let bridge,health,bridgeTimer,expanded=false,viewLayout=null,pollTimer,tokenTimer,tokenWorker,pollStartTimer,pollingStarted=false;
+let bridge,health,bridgeTimer,expanded=false,viewLayout=null,pollTimer,tokenWorker,pollStartTimer,pollingStarted=false;
 let tokens={values:null,coverage:'indexing',filesIndexed:0,filesDiscovered:0};
 let savedQuota=null;
-let characterSize={...COMPACT};
+let characterSize={...COMPACT},portraitSurface=null,paintedSurface=null,holding=false,activeRenderer=true;
 let panelScroll=null;
 let defaultPlacement=true;
 let freePosition=null;
@@ -44,9 +44,10 @@ let accepting=false,forwarding=false;
 function updateMouseReception(){
   if(!win||win.isDestroyed())return;
   const interactive=!!(ready&&host.hostAlive&&host.visible&&host.attached&&!host.modal&&host.active!==false&&win.isVisible());
+  if(!interactive&&!accepting&&!forwarding)return;
   const cursor=screen.getCursorScreenPoint(),bounds=win.getBounds();
   const x=cursor.x-bounds.x,y=cursor.y-bounds.y;
-  const hit=interactive&&(dragging||panelResizing||region.some(r=>x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height));
+  const hit=interactive&&(holding||dragging||panelResizing||hitRegion(region,x,y));
   if(forwarding&&!interactive)win.webContents.sendInputEvent({type:'mouseLeave',x:0,y:0});
   if(hit!==accepting||interactive!==forwarding){
     accepting=hit;forwarding=interactive;win.setIgnoreMouseEvents(!hit,{forward:interactive});
@@ -83,24 +84,60 @@ function diagnostic(){
 }
 const docked=()=>panelPreferences.dockBottomRight!==false;
 const widgetEnabled=()=>panelPreferences.widgetEnabled!==false;
-function displaySize(portrait=characterSize){
-  if(panelPreferences.compactOnly)return {width:Math.min(280,Math.max(180,portrait.width)),height:52};
+const canPoll=()=>!quitting&&ready&&widgetEnabled()&&host.attached&&host.hostAlive!==false&&host.visible!==false&&host.active!==false&&!host.modal&&win&&!win.isDestroyed()&&win.isVisible();
+function displaySizeForArt(portrait){
   // Auto-sized artwork can be narrower than the 118px footer and its two 4px insets.
   return {width:Math.max(126,portrait.width),height:portrait.height};
+}
+function displaySize(portrait=characterSize){
+  if(panelPreferences.compactOnly)return {width:Math.min(280,Math.max(180,portrait.width)),height:52};
+  return displaySizeForArt(portrait);
+}
+function surfaceForFrame(base,frame){
+  const footer=portraitFooter(frame,base.width,base.width,true);
+  return {...base,parts:[{x:frame.x,y:frame.y,width:frame.width,height:frame.height},
+    {x:footer.x,y:base.height-46,width:footer.width,height:42}]};
+}
+function sameSurface(a,b){
+  return b&&a.width===b.width&&a.height===b.height&&a.parts.every((p,i)=>
+    ['x','y','width','height'].every(k=>Math.abs(p[k]-b.parts[i][k])<.01));
+}
+function residentSurface(){
+  if(!widgetEnabled())return null;
+  if(panelPreferences.compactOnly){
+    const size=displaySize();
+    return {...size,parts:[{x:4,y:6,width:size.width-8,height:42}]};
+  }
+  return paintedSurface?.mirrored===Boolean(mirrored(viewLayout?.regions?.[0]))?paintedSurface:portraitSurface;
+}
+const mirrored=r=>!docked()&&r&&r.x+r.width/2<dip.width/2;
+function hitRegion(rectangles,x,y){
+  const contains=r=>x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height;
+  return rectangles.some((r,i)=>{
+    if(!contains(r))return false;
+    if(i||!widgetEnabled()||viewLayout?.temporaryBar)return true;
+    const surface=residentSurface();
+    return projectSurface(r,surface,!mirrored(r)).some((part,index)=>contains(part)&&
+      (index>0||maskIntersects(surface,part,{x,y,width:1,height:1})));
+  });
 }
 function displayReference(){
   try{return screen.getDisplayMatching(win.getBounds()).workAreaSize;}catch{return undefined;}
 }
 // Pinning controls placement only; both free and pinned modes follow host scale.
-let unpinnedFit=false;
+let unpinnedFit=null;
 const currentResident=(portrait=characterSize)=>{
   const size=residentSize(displaySize(portrait),dip.width,dip.height,true,displayReference());
-  // Preserve a fitted rectangle on unpin, but recompute it from current space
-  // rather than permanently multiplying the user's chosen dimensions.
-  if(!docked()&&unpinnedFit)return layout(null,dip.width,dip.height,false,0,size,undefined,null,false,inputInset(dip.height,dip.width,size,host.composer)).sizes[0];
+  // Keep the exact unpin rectangle until the host or requested size changes.
+  // A free portrait must never depend on a hypothetical bottom-right composer.
+  if(!docked()&&unpinnedFit){
+    const fit=unpinnedFit;
+    if(fit.viewport.width===dip.width&&fit.viewport.height===dip.height&&size.width===fit.base.width&&size.height===fit.base.height)return fit.size;
+    unpinnedFit=null;
+  }
   return size;
 };
-const residentInset=(resident=currentResident())=>docked()?inputInset(dip.height,dip.width,resident,host.composer):undefined;
+const residentInset=(resident=currentResident())=>docked()?inputInset(dip.height,dip.width,resident,host.composer,residentSurface()):undefined;
 function savePosition(){if(docked())return;freePosition={...widget};fs.writeFileSync(path.join(data,'position.json'),JSON.stringify(widget));}
 function sendLayout(){if(ready){const portrait=viewLayout?.regions?.[0];win.webContents.send('layout',{...viewLayout,residentSize:displaySize(),docked:docked(),mirrored:Boolean(!docked()&&portrait&&portrait.x+portrait.width/2<dip.width/2),widgetEnabled:widgetEnabled(),expanded,keyboardMode,speechVisible,speechIndex,dialoguePreferences,dragging,resizing:panelResizing,panelPreferences});}}
 function notifyLayout(){
@@ -124,8 +161,17 @@ function updateShape(){
     region=shape(viewLayout.regions,dip.width,dip.height,viewLayout.sizes);applyRegion(region);notifyLayout();return;
   }
   const previous=widget;
-  const resident=currentResident();
-    viewLayout=layout(docked()||defaultPlacement?null:widget,dip.width,dip.height,expanded||speechVisible,reader.snapshot.windows.length,resident,panelPreferences,speechVisible?null:panelOffset,speechVisible,residentInset(resident));widget=viewLayout.widget;
+  const resident=currentResident(),inset=residentInset(resident);
+  viewLayout=layout(docked()||defaultPlacement?null:widget,dip.width,dip.height,expanded||speechVisible,reader.snapshot.windows.length,resident,panelPreferences,speechVisible?null:panelOffset,speechVisible,inset);
+  if(inset>EDGE&&viewLayout.regions[0].height<Math.min(56,displaySize().height*.3)){
+    const strip=compactSpace(dip.width,dip.height,host.composer);
+    if(strip){
+      const size={width:strip.width,height:strip.height};
+      viewLayout=layout(strip,dip.width,dip.height,expanded||speechVisible,reader.snapshot.windows.length,size,panelPreferences,speechVisible?null:panelOffset,speechVisible);
+      viewLayout.widget={x:strip.x,y:strip.y};viewLayout.regions[0]=strip;viewLayout.temporaryBar=true;
+    }
+  }
+  widget=viewLayout.widget;
   if(!dragging&&!panelResizing&&ready&&host.attached&&dip.width>32&&dip.height>32&&(previous?.x!==widget.x||previous?.y!==widget.y))savePosition();
   region=shape(viewLayout.regions,dip.width,dip.height,viewLayout.sizes);
   applyRegion(region);
@@ -134,7 +180,7 @@ function updateShape(){
 function wheelInput(wheel,host,region){
   if(!wheel||!Number.isFinite(host.dpi)||host.dpi<48||host.dpi>768||!['x','y','delta'].every(k=>Number.isInteger(wheel[k]))||wheel.x<0||wheel.y<0||wheel.x>32768||wheel.y>32768||Math.abs(wheel.delta)>32767)return null;
   const scale=host.dpi/96,x=Math.round(wheel.x/scale),y=Math.round(wheel.y/scale);
-  if(!region.some(r=>x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height))return null;
+  if(!hitRegion(region,x,y))return null;
   const modifiers=[];if(wheel.shift)modifiers.push('shift');if(wheel.control)modifiers.push('control');
   return {type:'mouseWheel',x,y,deltaX:0,deltaY:wheel.delta,wheelTicksY:wheel.delta/120,modifiers,canScroll:true};
 }
@@ -155,7 +201,7 @@ app.whenReady().then(async()=>{
   await installSounds(win,data);
   panelPreferences=await panelStore.read();
   dialoguePreferences=await dialogueStore.read();
-  news=installNews({win,data,ipcMain,Notification,shell,isActive:()=>!quitting&&widgetEnabled()&&!dragging&&!panelResizing&&host.visible!==false&&host.attached===true,language:()=>panelPreferences.language});
+  news=installNews({win,data,ipcMain,Notification,shell,isActive:()=>canPoll()&&!dragging&&!panelResizing,language:()=>panelPreferences.language});
   updates=installUpdates({win,data,ipcMain});
   newsTimer=setInterval(()=>news.poll().catch(()=>{}),60000);
   ipcMain.handle('dialogue-focus',(event,value)=>{
@@ -184,8 +230,8 @@ app.whenReady().then(async()=>{
       const next={...panelPreferences,widgetEnabled:value};
       try{await panelStore.save(next);}catch{return {ok:false,error:'卡片设置未能保存，请检查本机文件权限。'};}
       panelPreferences={...panelPreferences,widgetEnabled:value};endPanelFocus();expanded=false;speechVisible=false;panelOffset=null;
-      if(!value){const worker=tokenWorker;tokenWorker=null;worker?.terminate();}
-      updateShape();diagnostic();if(value){readTokens();refresh().catch(()=>{});}return {ok:true};
+      if(!value){stopPolling();const worker=tokenWorker;tokenWorker=null;worker?.terminate();}
+      updateShape();setActivity(value&&host.active!==false);diagnostic();if(value)startPolling(true);return {ok:true};
     });
   });
   ipcMain.handle('panel-language',async(event,language)=>{
@@ -227,10 +273,11 @@ app.whenReady().then(async()=>{
       if(dragging||panelResizing)return {ok:false};
       const next={...panelPreferences,dockBottomRight:value};
       try{await panelStore.save(next);}catch{return {ok:false,error:'卡片设置未能保存，请检查本机文件权限。'};}
-      if(!value&&docked()&&viewLayout?.regions[0]){
+      if(!value&&docked()&&viewLayout?.regions[0]&&!viewLayout.temporaryBar){
         const base=currentResident(),actual=viewLayout.regions[0];
-        unpinnedFit=actual.width<base.width||actual.height<base.height;
-      }else if(value)unpinnedFit=false;
+        unpinnedFit=actual.width<base.width||actual.height<base.height?
+          {base,viewport:{...dip},size:{width:actual.width,height:actual.height}}:null;
+      }else if(value)unpinnedFit=null;
       panelPreferences={...panelPreferences,dockBottomRight:value};
       if(!value){freePosition=widget?{...widget}:null;defaultPlacement=widget===null;}
       updateShape();if(!value&&widget)savePosition();diagnostic();return {ok:true};
@@ -244,7 +291,7 @@ app.whenReady().then(async()=>{
       try{await panelStore.save(next);}catch{return {ok:false,error:'卡片设置未能保存，请检查本机文件权限。'};}
       const previousHeight=viewLayout?.regions?.[0]?.height||currentResident().height;
       const panel=expanded?viewLayout?.regions?.[1]:null;
-      unpinnedFit=false;
+      unpinnedFit=null;
       panelPreferences={...panelPreferences,compactOnly:value};
       if(!docked()&&widget){const newHeight=currentResident().height;widget={x:widget.x,y:widget.y+previousHeight-newHeight};}
       if(panel&&host.bounds&&dip.width>32&&dip.height>32){
@@ -261,9 +308,18 @@ app.whenReady().then(async()=>{
     else if(value.type==='end'&&panelResizing){panelResizing=false;updateShape();diagnostic();savePanel();}
   });
   const show=visibility(win);
+  function setActivity(active){
+    if(!ready||activeRenderer===active)return;
+    activeRenderer=active;
+    if(!active)holding=false;
+    else if(reader.snapshot)win.webContents.send('quota',reader.snapshot);
+    win.webContents.send('widget-activity',active);
+  }
   function sync(){
     if(quitting||win.isDestroyed())return;
-    if(host.bounds&&host.visible!==false&&host.attached!==false){
+    const active=!!(host.hostAlive&&host.attached&&host.visible&&!host.modal&&host.active!==false);
+    setActivity(active&&widgetEnabled());
+    if(active&&host.bounds){
       dip=viewport(host.bounds.width,host.bounds.height,host.dpi);
       if(isMac)win.setPosition(Math.round(host.bounds.x),Math.round(host.bounds.y),false);
       if(win.getSize()[0]!==dip.width || win.getSize()[1]!==dip.height) win.setSize(dip.width,dip.height,false);
@@ -272,10 +328,10 @@ app.whenReady().then(async()=>{
     updateMouseReception();
     show({...host,ready});
     updateMouseReception();
-    if(win.isVisible())startPolling();
+    if(canPoll())startPolling();else stopPolling();
     diagnostic();
   }
-  ipcMain.on('ready',event=>{if(event.sender!==win.webContents)return;ready=true;recordLifecycle('renderer-ready');win.webContents.send('quota',reader.snapshot);win.webContents.send('tokens',tokens);sync()});
+  ipcMain.on('ready',event=>{if(event.sender!==win.webContents)return;ready=true;holding=false;activeRenderer=null;recordLifecycle('renderer-ready');win.webContents.send('quota',reader.snapshot);win.webContents.send('tokens',tokens);sync()});
   ipcMain.on('read-tokens',event=>{if(event.sender===win.webContents)readTokens();});
   ipcMain.on('panel-scroll',(event,value)=>{
     if(event.sender!==win.webContents||!value||!['top','height','clientHeight','wheelEvents'].every(k=>Number.isInteger(value[k])&&value[k]>=0&&value[k]<=100000))return;
@@ -288,9 +344,14 @@ app.whenReady().then(async()=>{
     if(value.zoom!==undefined&&(!Number.isFinite(value.zoom)||value.zoom<.5||value.zoom>4))return;
     const next=portraitSize(value.contentWidth,value.contentHeight,value.targetHeight,value.zoom>1);
     if(value.targetWidth!==undefined){if(!Number.isInteger(value.targetWidth)||value.targetWidth<126||value.targetWidth>672)return;next.width=value.targetWidth;next.height=Math.round(value.targetHeight);}
-    if(next.width===characterSize.width&&next.height===characterSize.height)return;
+    const base=displaySizeForArt(next);
+    const frame=portraitFrame(base.width,stageHeight(base.height),value.contentWidth,value.contentHeight*Math.max(1,value.zoom||1),value,true);
+    const surface=surfaceForFrame(base,frame);
+    const sameSize=next.width===characterSize.width&&next.height===characterSize.height;
+    if(sameSize&&sameSurface(surface,portraitSurface))return;
+    portraitSurface=surface;if(!sameSize)paintedSurface=null;
     const panel=expanded?viewLayout?.regions[1]:null;
-    characterSize=next;unpinnedFit=false;
+    characterSize=next;if(!sameSize)unpinnedFit=null;
     // Decoding can finish before the host handshake; retain the saved position
     // until a real viewport is available instead of clamping it against 1×1.
     if(host.bounds&&dip.width>32&&dip.height>32){
@@ -304,10 +365,18 @@ app.whenReady().then(async()=>{
       updateShape();diagnostic();
     }
   });
+  ipcMain.on('character-surface',(event,value)=>{
+    if(event.sender!==win.webContents||!widgetEnabled()||panelPreferences.compactOnly)return;
+    const measured=measuredSurface(value,displaySize());
+    if(!measured||measured.mirrored!==Boolean(mirrored(viewLayout?.regions?.[0])))return;
+    const before=residentInset();
+    paintedSurface=measured;
+    if(before!==residentInset())updateShape();
+  });
   ipcMain.on('collapse',event=>{if(event.sender===win.webContents)dismiss();});
   ipcMain.on('reset-position',event=>{
     if(event.sender!==win.webContents||dragging)return;
-    defaultPlacement=true;widget=null;updateShape();
+    unpinnedFit=null;defaultPlacement=true;widget=null;updateShape();
     if(docked()&&host.bounds&&host.visible!==false&&host.attached!==false&&dip.width>1&&dip.height>1){
       const freeResident=residentSize(displaySize(),dip.width,dip.height,false);
       freePosition=layout(null,dip.width,dip.height,false,0,freeResident).widget;
@@ -317,11 +386,13 @@ app.whenReady().then(async()=>{
   });
   ipcMain.on('gesture',(event,value)=>{
     if(event.sender!==win.webContents || !value || typeof value!=='object'||!widgetEnabled())return;
+    if(value.type==='hold'){holding=activeRenderer;return;}
     if(value.type==='drag'){
       if(docked())return;
       if(!Number.isFinite(value.x)||!Number.isFinite(value.y))return;
       beginDrag();widget={x:value.x,y:value.y};updateShape();diagnostic();return;
     } else if(value.type==='end'){
+      holding=false;
       if(docked())return;
       if(dragging){widget=snap(widget,dip.width,dip.height,viewLayout.sizes[0]);updateShape();}
       dragging=false;clearTimeout(checkpointTimer);checkpointTimer=null;
@@ -335,7 +406,7 @@ app.whenReady().then(async()=>{
   try {const saved=JSON.parse(fs.readFileSync(path.join(data,'position.json'),'utf8'));if(Number.isFinite(saved.x)&&Number.isFinite(saved.y)){widget=freePosition=saved;defaultPlacement=false;}}catch{}
   // Polling is scheduled only after the first visible frame can be presented.
   function readTokens(){
-    if(!widgetEnabled())return;
+    if(!canPoll())return;
     if(!tokenWorker){
       const worker=tokenWorker=new Worker(path.join(__dirname,'../runtime/token-worker.cjs'),{workerData:{cacheFile:path.join(data,'token-index.json')}});
       worker.on('message',message=>{
@@ -350,20 +421,39 @@ app.whenReady().then(async()=>{
   }
 
   async function refresh(){
-    if(!widgetEnabled())return;
-    const quota=await reader.refresh();if(win.isDestroyed()||!widgetEnabled())return;
+    if(!canPoll())return;
+    const quota=await reader.refresh();if(quitting||win.isDestroyed()||!widgetEnabled()||reader.interrupted)return;
     if(dragging)pendingQuota=quota;else saveSnapshot('quota-state.json',quota);
-    if(ready){win.webContents.send('quota',quota);updateShape();}diagnostic();
+    if(canPoll()){win.webContents.send('quota',quota);updateShape();diagnostic();}
   }
-  function startPolling(){
-    if(pollingStarted||pollStartTimer)return;
-    recordLifecycle('first-visible');
-    pollStartTimer=setTimeout(()=>{
-      pollStartTimer=null;if(quitting||win.isDestroyed()||!win.isVisible())return;
-      pollingStarted=true;
-      readTokens();tokenTimer=setInterval(readTokens,30000);
-      refresh().catch(()=>{});pollTimer=setInterval(()=>refresh().catch(()=>{}),30000);
-    },150);
+  let lastPoll=null;
+  function stopPolling(){
+    if(!pollingStarted&&!pollStartTimer)return;
+    clearTimeout(pollStartTimer);pollStartTimer=null;
+    clearInterval(pollTimer);pollTimer=null;
+    pollingStarted=false;
+    tokenWorker?.postMessage({type:'pause'});
+    reader.pause?.();
+  }
+  function startPolling(immediate=false){
+    if(!canPoll()||pollingStarted||pollStartTimer)return;
+    if(lastPoll===null)recordLifecycle('first-visible');
+    function poll(){
+      if(!canPoll()){stopPolling();return;}
+      lastPoll=Date.now();
+      readTokens();refresh().catch(()=>{});
+    }
+    function begin(){
+      pollStartTimer=null;if(!canPoll())return;
+      pollingStarted=true;reader.resume?.();
+      const elapsed=lastPoll===null?Infinity:Date.now()-lastPoll;
+      if(immediate||reader.interrupted||elapsed<0||elapsed>=30000)poll();
+      else tokenWorker?.postMessage({type:'resume'});
+      // Short app switches should not trigger new HTTP requests or defer a due refresh.
+      const wait=Math.max(1,30000-(Date.now()-lastPoll));
+      pollTimer=setTimeout(()=>{poll();if(pollingStarted)pollTimer=setInterval(poll,30000);},wait);
+    }
+    if(immediate)begin();else pollStartTimer=setTimeout(begin,150);
   }
   const pipeName='codex-quota-widget-'+process.pid+'-'+crypto.randomBytes(12).toString('hex');
   const token=crypto.randomBytes(32).toString('hex');
@@ -380,14 +470,17 @@ app.whenReady().then(async()=>{
           if(message.token!==token){socket.destroy();return;}
           health?.received();
           if(message.state.stop){app.quit();return;}
-          const {nativeWheel=[],outsideClick=false,...state}=message.state;host=state;
-          if(outsideClick===true&&!dragging&&!panelResizing)dismiss();sync();
+          const {nativeWheel=[],outsideClick=false,gapClick,...state}=message.state;host=state;
+          const scale=host.dpi/96;
+          const blank=gapClick&&Number.isInteger(gapClick.x)&&Number.isInteger(gapClick.y)&&
+            scale>=.5&&scale<=8&&!hitRegion(region,gapClick.x/scale,gapClick.y/scale);
+          if((outsideClick===true||blank)&&!dragging&&!holding&&!panelResizing)dismiss();sync();
           if(host.attached&&win.isVisible()&&Array.isArray(nativeWheel)&&nativeWheel.length<=32){
             for(const wheel of nativeWheel){
               const input=wheelInput(wheel,host,region);if(input)win.webContents.sendInputEvent(input);
             }
           }
-        }catch(error){process.stderr.write(error.message+'\n');if(!win.isDestroyed()){win.hide();updateMouseReception();}socket.destroy();}
+        }catch{if(!win.isDestroyed()){win.hide();setActivity(false);stopPolling();updateMouseReception();}socket.destroy();}
       }
     });
     socket.on('error',()=>{});
@@ -401,7 +494,7 @@ app.whenReady().then(async()=>{
       if(quitting)return;if(win.isDestroyed()){app.quit();return;}
       const status=health.check();
       if(status!==previous){recordLifecycle('bridge-'+status);previous=status;}
-      if(status==='stale'||status==='expired'){win.hide();updateMouseReception();diagnostic();}
+      if(status==='stale'||status==='expired'){win.hide();setActivity(false);stopPolling();updateMouseReception();diagnostic();}
       if(status==='expired')app.quit();
     },500);
   });
@@ -419,4 +512,4 @@ app.whenReady().then(async()=>{
   setInterval(updateMouseReception,16);
 });
 app.on('window-all-closed',()=>app.quit());
-app.on('before-quit',()=>{quitting=true;recordLifecycle('process-quit');clearInterval(bridgeTimer);clearTimeout(pollStartTimer);clearInterval(newsTimer);news?.close();updates?.close();clearTimeout(diagnosticTimer);clearTimeout(layoutTimer);clearTimeout(checkpointTimer);clearInterval(pollTimer);clearInterval(tokenTimer);tokenWorker?.terminate();if(bridge)bridge.close();});
+app.on('before-quit',()=>{quitting=true;recordLifecycle('process-quit');clearInterval(bridgeTimer);clearTimeout(pollStartTimer);clearInterval(newsTimer);news?.close();updates?.close();reader.close?.();clearTimeout(diagnosticTimer);clearTimeout(layoutTimer);clearTimeout(checkpointTimer);clearInterval(pollTimer);tokenWorker?.terminate();if(bridge)bridge.close();});

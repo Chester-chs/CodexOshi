@@ -60,6 +60,14 @@ function Copy-UpdateFile($From,$To) {
     finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
 }
 function Save-UpdateJournal($Journal) { Write-JsonAtomic (Join-Path $JobDir 'journal.json') $Journal }
+function Get-RetryReleasePath($Plan) {
+    # Reinstallation can leave a previous copy of this exact release on disk.
+    # Bind the alternate destination to the current job, never a path in the journal.
+    $id=[guid]::Empty
+    if ([guid]::TryParseExact((Split-Path -Leaf $JobDir),'D',[ref]$id)) {
+        return Join-Path (Join-Path $DataDir 'releases') ($Plan.version+'-setup-'+$id.ToString('N'))
+    }
+}
 function Get-UpdateTask {
     $task=Get-ScheduledTask -TaskName 'Codex Quota Widget' -ErrorAction SilentlyContinue
     if (-not $task) { return $null }
@@ -164,7 +172,11 @@ function Invoke-CodiUpdate {
             $original=Get-Content -LiteralPath (Join-Path $JobDir 'backup\installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
             $expectedRelease=Join-Path (Join-Path $DataDir 'releases') ($plan.version+'-'+$plan.commit.Substring(0,12))
             $allowedOld=@($original.sourceRoot,$original.activeRoot,(Join-Path (Split-Path -Parent $DataDir) ('plugins\cache\'+$original.marketplace+'\codex-quota-widget\0.1.0')))
-            if ($journal.version -ne $plan.version -or $journal.commit -ne $plan.commit -or $journal.cacheRoot -ne $plan.cacheRoot -or $journal.releaseRoot -ne $expectedRelease -or $journal.oldRoot -notin $allowedOld) { $journal=$null;throw 'Update journal identity is invalid.' }
+            $allowedReleases=@($expectedRelease)
+            $retryRelease=Get-RetryReleasePath $plan
+            if ($retryRelease) { $allowedReleases+=$retryRelease }
+            if ($journal.version -ne $plan.version -or $journal.commit -ne $plan.commit -or $journal.cacheRoot -ne $plan.cacheRoot -or $journal.releaseRoot -notin $allowedReleases -or $journal.oldRoot -notin $allowedOld) { $journal=$null;throw 'Update journal identity is invalid.' }
+            Assert-CodiChildPath $journal.releaseRoot (Join-Path $DataDir 'releases') | Out-Null
             if ($journal.phase -in @('complete','rolled-back')) {
                 # The native launcher skips its supervisor while recovering pending
                 # work, even if a previous worker reached its final journal write.
@@ -192,7 +204,12 @@ function Invoke-CodiUpdate {
             if (-not (Test-Path -LiteralPath (Join-Path $plan.runtimeRoot 'node_modules\electron\dist\electron.exe') -PathType Leaf)) { throw 'Staged runtime is incomplete.' }
         }
         $release=Assert-CodiChildPath (Join-Path (Join-Path $DataDir 'releases') ($plan.version+'-'+$plan.commit.Substring(0,12))) $DataDir
-        if (Test-Path -LiteralPath $release) { throw 'Release directory already exists.' }
+        if (Test-Path -LiteralPath $release) {
+            $retryRelease=Get-RetryReleasePath $plan
+            if (-not $retryRelease) { throw 'Release directory already exists.' }
+            $release=Assert-CodiChildPath $retryRelease (Join-Path $DataDir 'releases')
+            if (Test-Path -LiteralPath $release) { throw 'Retry destination already exists.' }
+        }
         # Compile before replacing anything. Both source and the old runtime stay intact.
         $launcher=Build-Launcher -Root $plan.appRoot -DataDirectory $DataDir
         $backup=Assert-CodiChildPath (Join-Path $JobDir 'backup') $JobDir
@@ -215,7 +232,7 @@ function Invoke-CodiUpdate {
         $journal=@{version=$plan.version;commit=$plan.commit;phase='prepared';oldRoot=$oldRoot;releaseRoot=$release;cacheRoot=$plan.cacheRoot;cacheFiles=$cacheFiles;runtimeChanged=[bool]$plan.runtimeRoot;taskActions=(Get-UpdateTask)}
         Save-UpdateJournal $journal
         [IO.Directory]::CreateDirectory((Split-Path -Parent $release)) | Out-Null
-        Move-Item -LiteralPath (Assert-CodiChildPath $plan.appRoot $JobDir) -Destination $release
+        [IO.Directory]::Move((Assert-CodiChildPath $plan.appRoot $JobDir),$release)
         if ($plan.runtimeRoot) {
             $runtime=Assert-CodiChildPath (Join-Path $DataDir 'desktop-runtime') $DataDir
             Move-Item -LiteralPath $runtime -Destination (Join-Path $backup 'runtime')

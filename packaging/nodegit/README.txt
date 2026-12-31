@@ -10,6 +10,8 @@ Node.js. It downloads the pinned CodexOshi release and Electron during installat
 
 If CodexOshi is already installed, use CodexOshi Settings > Quota > Check for updates >
 Update now. This installer will not overwrite an existing source folder.
+After an interrupted installation or uninstall, run the latest installer again.
+Keep all extracted files together. Your artwork and settings stay in place.
 For a standalone installer that includes Node.js, use CodexOshi-Setup-*-win-x64.exe.
 
 --- 中文 ---
@@ -23,5 +25,6 @@ For a standalone installer that includes Node.js, use CodexOshi-Setup-*-win-x64.
 3. 完全退出并重新打开 Codex，新建聊天，CodexOshi 会出现在右下方。
 
 如果已经安装过 CodexOshi，请在「CodexOshi 设置 → 额度管理 → 检查更新 → 一键更新」
-中更新。这个安装包不会覆盖已有源码目录。需要自带 Node.js 的完整安装包，
+中更新。安装中断或卸载后，可重新解压并运行最新版安装包。请保留解压后的全部文件。
+安装会保留已有源码、角色和设置。需要自带 Node.js 的完整安装包，
 请下载 CodexOshi-Setup-*-win-x64.exe。

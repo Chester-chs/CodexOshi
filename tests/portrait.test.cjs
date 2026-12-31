@@ -114,7 +114,10 @@ test('content ratio determines dimensions, with bounded width and global fallbac
   assert.deepEqual(portraitSize(2,1,280),{width:448,height:224});
   assert.deepEqual(portraitSize(1,2,180),{width:90,height:180});
   assert.deepEqual(portraitSize(1,100,420),{width:189,height:420});
-  assert.deepEqual(portraitSize(100,1,420),{width:672,height:48});
+  assert.deepEqual(portraitSize(100,1,420),{width:672,height:112});
+  const {stageHeight,portraitFrame}=require('../desktop/ui/portrait-size.js');
+  const banner=portraitSize(600,100,180);
+  assert.ok(portraitFrame(banner.width,stageHeight(banner.height),600,100).height>45);
   for(const bad of [NaN,Infinity,0,-1,5000])assert.deepEqual(portraitSize(bad,882,280),{width:199,height:280});
 });
 function whiteCoat(){const width=12,height=16,data=new Uint8ClampedArray(width*height*4).fill(255);for(let y=3;y<=12;y++)for(let x=3;x<=8;x++)if(y===3||y===12||x===3||x===8)data.set([30,50,80,255],(y*width+x)*4);return {width,height,data};}

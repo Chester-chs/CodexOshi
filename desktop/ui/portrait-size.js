@@ -7,7 +7,8 @@
     // Keep the computed ratio in normal cases. Extreme ratios fit via contain;
     // the overlay itself stays bounded and tall enough for the readable footer.
     const clamped=width!==Math.round(h*ratio);
-    return {width,height:clamped&&!framed?Math.max(48,Math.min(LIMIT.height,Math.round(width/ratio))):h};
+    // Very wide images still need a drawing area above the 52px footer.
+    return {width,height:clamped&&!framed?Math.max(112,Math.min(LIMIT.height,Math.round(width/ratio))):h};
   }
   // Keep the head and full horizontal extent; framing removes only the bottom.
   function portraitContentSize(width,height,zoom=1){return {width,height:height/(Number.isFinite(zoom)?Math.max(1,Math.min(4,zoom)):1)};}

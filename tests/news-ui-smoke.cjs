@@ -34,7 +34,11 @@ Module._load=function(name,parent,...args){
 };
 let fetchCount=0;
 global.fetch=async url=>{fetchCount++;assert.equal(url,'https://api.github.com/repos/Chester-chs/CodexOshi/releases/latest');return Response.json({tag_name:'v'+newerVersion,draft:false,prerelease:false});};
-BrowserWindow.prototype.showInactive=function(){};require('../desktop/main.cjs');
+// The test is off-screen. Model foreground visibility for the poll gate without showing a window.
+let shown=false;
+BrowserWindow.prototype.showInactive=function(){shown=true;};
+BrowserWindow.prototype.isVisible=function(){return shown;};
+require('../desktop/main.cjs');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
   await app.whenReady();let bridge;for(let i=0;i<200&&!bridge;i++){try{bridge=JSON.parse(fs.readFileSync(path.join(data,'bridge.json'),'utf8'));}catch{}await delay(20);}assert.ok(bridge);
@@ -50,6 +54,12 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
   await js(`window.widget.openSettings();document.querySelector('#version-check').click()`);await delay(200);
   assert.match(await js(`document.querySelector('#version-result').textContent`),versionPattern);
   assert.deepEqual(await js(`(()=>{const button=document.querySelector('#version-update');return {hidden:button.hidden,disabled:button.disabled,label:button.textContent};})()`),{hidden:false,disabled:false,label:'一键更新'});
+  win.webContents.send('update-state',{status:'complete',version:newerVersion});await delay(50);
+  assert.equal(await js(`document.querySelector('#version-update').hidden`),false,'stale completion cannot hide a newer release');
+  assert.equal(await js(`document.querySelector('#update-result').hidden`),true);
+  win.webContents.send('update-state',{status:'manual'});await delay(50);
+  assert.equal(await js(`document.querySelector('#version-update').hidden`),true);
+  assert.match(await js(`document.querySelector('#update-result').textContent`),/macOS/);
   rejectUpdateRead=false;win.webContents.send('update-state',{status:'idle'});await delay(50);
   await capture('update-available.png');
   assert.equal(await js(`document.querySelector('[id^="tibo-"]')===null`),true);
@@ -108,4 +118,4 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
   await js(`document.querySelector('[data-language="zh-CN"]').click()`);await capture('news.png');
   fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({passed:true,versionAvailable:true,announcementsRemoved:true,onlyGitHubRequested:true,duplicateRequestsAndNotificationsSuppressed:true,languageSwitch:true,autoSettingSaved:true,externalLinkAllowlist:true,updateReadFailureIsolated:true,oneClickUpdate:true,duplicateUpdateSuppressed:true,updateProgress:true,updateFailureRetry:true,updateCompletePersisted:true,completionPolledAfterRestart:true,noOverlappingPolls:true,stalePollIgnored:true},null,2));
   clearInterval(heartbeat);socket.destroy();app.quit();
-})().catch(error=>{console.error(error);app.exit(1);});
+})().catch(error=>{fs.writeFileSync(path.join(output,'error.txt'),error.stack);app.exit(1);});

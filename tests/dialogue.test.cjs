@@ -48,7 +48,7 @@ test('presets with a literal salutation still explain unknown or elapsed reset t
   const m=require('../desktop/ui/dialogue-model.js');
   for(const language of ['zh-CN','en-US']){const line=m.presets(language)[0][0].template.replace('{称呼}','老板'),value={address:'老板',lines:[line,'加油']};
     assert.doesNotMatch(m.present(value,0,{windows:[]},100000,language).line,/未知|Unknown/);
-    assert.match(m.present(value,0,{windows:[{resetAt:99}]},100000,language).line,language==='zh-CN'?/等我更新/:/refresh the quota/);
+    assert.match(m.present(value,0,{windows:[{resetAt:99}]},100000,language).line,language==='zh-CN'?/等待更新/:/waiting for a quota update/);
   }
 });
 test('reset placeholder is duration only, while the standalone reset label stays a sentence',()=>{
@@ -59,7 +59,47 @@ test('reset placeholder is duration only, while the standalone reset label stays
   assert.equal(m.present(d,0,q(23),100000).resetDuration,'23秒');
   assert.equal(m.present(d,0,q(3*86400+21*3600),100000,'en-US').resetDuration,'3d 21h');
   assert.doesNotMatch(m.present(d,0,{},100000).line,/再过未知|再过重置时间未知/);
-  assert.match(m.present(d,0,q(0),100000).line,/等我更新/);
+  assert.match(m.present(d,0,q(0),100000).line,/等待更新/);
+});
+test('built-in dialogues switch languages in both directions, including legacy expanded addresses',()=>{
+  const m=require('../desktop/ui/dialogue-model.js'),q={windows:[{remainingPercent:2,resetAt:1200}]};
+  const defaults=m.defaults();
+  assert.equal(m.present(defaults,0,q,0,'en-US').line,'Master, your quota resets in 20m.');
+  assert.match(m.present(defaults,1,q,0,'en-US').line,/^Master, every step counts/);
+  assert.equal(m.present(defaults,0,q,0,'zh-CN').line,'主人，再过20分钟，额度就重置啦。');
+  assert.deepEqual(defaults,m.defaults());
+  for(const source of ['zh-CN','en-US'])for(const [i,rows] of m.presets(source).entries())for(const preset of rows){
+    const target=source==='zh-CN'?'en-US':'zh-CN',address='Sam $&';
+    const expected=m.presets(target)[i].find(p=>p.id===preset.id).template.replace('{称呼}',()=>address);
+    for(const raw of [preset.template,preset.template.replace('{称呼}',()=>address),m.editablePreset(preset.template,address,source)]){
+      const prefs={address,lines:m.defaults().lines};prefs.lines[i]=raw;
+      assert.equal(m.present(prefs,i,q,0,target).line,expected.replace('{重置时间}',source==='zh-CN'?'20m':'20分钟'));
+      assert.equal(m.editableLine(raw,i,address,target),target==='en-US'?expected.replace('{重置时间}','{resetTime}'):expected);
+      assert.equal(prefs.lines[i],raw);
+    }
+  }
+});
+test('custom addresses, edited templates and placeholder text survive locale changes',()=>{
+  const m=require('../desktop/ui/dialogue-model.js'),q={windows:[{remainingPercent:22,resetAt:23}]};
+  const custom={address:'用户 $&',lines:['{称呼}，再过{重置时间}，额度就重置啦！','Edited {resetTime} / {称呼}']};
+  assert.equal(m.present(custom,0,q,0,'en-US').line,'用户 $&，再过23s，额度就重置啦！');
+  assert.equal(m.present(custom,1,q,0,'zh-CN').line,'Edited 23秒 / 用户 $&');
+  const legacy={address:'主人',lines:['Sam，再过{重置时间}，额度就重置啦。','{称呼}，这句话自己写的。']};
+  assert.equal(m.present(legacy,0,q,0,'en-US').line,'Sam，再过23s，额度就重置啦。');
+  assert.equal(m.present(legacy,1,q,0,'en-US').line,'主人，这句话自己写的。');
+  assert.equal(m.present({...m.defaults(),address:'{重置时间}'},0,q,0,'en-US').line,'{重置时间}, your quota resets in 23s.');
+});
+test('a stale quota gets its own hint without mislabeling current reset credits',()=>{
+  const m=require('../desktop/ui/dialogue-model.js'),q={windows:[{remainingPercent:3,resetAt:143}],resetCredits:{availableCount:0}};
+  for(const aged of [{stale:true},{observedAt:0}]){
+    const d=m.present(m.defaults(),0,{...q,...aged},120001,'en-US');
+    assert.equal(d.line,'Master, your quota resets in 23s.');assert.equal(d.resetHint,'Data needs updating');
+    assert.equal(d.count,'0');assert.equal(d.stale,false);
+    const expired=m.present(m.defaults(),0,{...q,...aged},143000,'en-US');
+    assert.match(expired.line,/waiting for a quota update/);assert.equal(expired.resetHint,'');assert.equal(expired.remaining,'3%');
+    const noPlaceholder=m.present({address:'A',lines:['Hi','Bye']},0,{...q,...aged},143000);
+    assert.equal(noPlaceholder.resetHint,'等待更新');
+  }
 });
 test('dialogue presets are bounded, localized and encouragement does not invent quota or reset facts',()=>{
   const m=require('../desktop/ui/dialogue-model.js');

@@ -4,7 +4,7 @@ if (Test-Path -LiteralPath $DataRoot) {
     [IO.File]::WriteAllText((Join-Path $DataRoot 'stop.request'),'stop',$Utf8)
     $deadline = [DateTime]::UtcNow.AddSeconds(8)
     while ((Test-Path -LiteralPath (Join-Path $DataRoot 'launcher-state.json')) -and [DateTime]::UtcNow -lt $deadline) {
-        $state=Get-Content -LiteralPath (Join-Path $DataRoot 'launcher-state.json') -Raw | ConvertFrom-Json
+        $state=Get-Content -LiteralPath (Join-Path $DataRoot 'launcher-state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         if (-not (Get-Process -Id $state.pid -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath (Join-Path $DataRoot 'launcher-state.json'); break }
         Start-Sleep -Milliseconds 100
     }

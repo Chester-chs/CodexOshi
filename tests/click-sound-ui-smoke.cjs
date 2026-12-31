@@ -46,7 +46,8 @@ function installAudioProbe(){
       if(String(url)!=='image-worker.js')return new NativeWorker(url,...options);
       this.closed=false;
     }
-    async postMessage({url}){
+    async postMessage({url,type}){
+      if(type==='activity')return;
       try{
         const response=await fetch(url),bitmap=await createImageBitmap(await response.blob());
         if(this.closed){bitmap.close();return;}
@@ -93,7 +94,8 @@ BrowserWindow.prototype.loadFile=async function(...args){
   startupPhase='installing audio probe';
   await this.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument',{source:`(${installAudioProbe.toString()})()`});
   startupPhase='loading renderer';
-  return loadFile.apply(this,args);
+  await loadFile.apply(this,args);
+  startupPhase='ready';
 };
 BrowserWindow.prototype.showInactive=function(){};
 require('../desktop/main.cjs');
@@ -109,6 +111,8 @@ let socket,heartbeat;
     if(!bridge)await delay(20);
   }
   assert.ok(bridge,'Hidden fixture must publish its own bridge; phase: '+startupPhase);
+  for(let i=0;i<250&&startupPhase!=='ready';i++)await delay(20);
+  assert.equal(startupPhase,'ready','the audio probe must finish loading before accessing the canvas');
   socket=net.connect('\\\\.\\pipe\\'+bridge.pipe);
   await new Promise((resolve,reject)=>{socket.once('connect',resolve);socket.once('error',reject);});
   const send=extra=>socket.write(JSON.stringify({token:bridge.token,state:{hostAlive:true,attached:true,visible:true,dpi:96,bounds:{width:1200,height:1000},...extra}})+'\n');
@@ -120,7 +124,7 @@ let socket,heartbeat;
     while(!(await js(code))){if(Date.now()>deadline)throw Error('UI condition timed out: '+code);await delay(25);}
   }
   async function ready(){
-    await waitFor(`document.querySelector('#character-canvas').dataset.source?.includes('tired.png')`);
+    await waitFor(`document.querySelector('#character-canvas')?.dataset.source?.includes('tired.png')`);
     await delay(180);
     assert.equal(win.isVisible(),false,'Fixture must remain hidden');
     assert.equal(win.webContents.isAudioMuted(),true,'Fixture must mute hardware output');
@@ -273,10 +277,12 @@ let socket,heartbeat;
   input('mouseMove',portrait);input('mouseDown',portrait);await delay(100);
   assert.equal((await probe()).contexts,0,'Pointerdown alone must not create audio');
   input('mouseUp',portrait);await delay(180);
+  await waitFor('window.__clickSoundProbe.starts>=1');
   assert.equal((await probe()).starts,1,'First portrait click must schedule one chime');
   assert.equal(state().speechVisible,true);assert.equal(state().speechIndex,0);
   const firstText=await js(`document.querySelector('#speech-text').textContent`);assert.ok(firstText.trim());
   await click(portrait);
+  await waitFor('window.__clickSoundProbe.starts>=2');
   assert.equal((await probe()).starts,2,'Second portrait click must schedule one more chime');
   assert.equal((await probe()).contexts,1,'Clicks must reuse the audio context');
   assert.equal(state().speechIndex,0,'Repeated portrait clicks always show the first dialogue');
@@ -335,5 +341,5 @@ let socket,heartbeat;
   const result={passed:true,settingsAlwaysReopenQuota:true,hidden:true,hardwareOutputMuted:true,imageWorkerBoundary:'local fixture bitmap',portraitAlwaysFirst:true,bubbleCyclesWithoutSound:true,pointerdownLazy:true,nonClickGesturesSilent:['drag','pointercancel','background','settings'],muteSaved:true,mutedBubbleCycles:true,reloadPreservesMute:true,audio,offline:rendered,reloaded};
   fs.writeFileSync(path.join(output,'click-sound-ui.json'),JSON.stringify(result,null,2));
 })().then(()=>{clearInterval(heartbeat);socket?.destroy();app.quit();}).catch(error=>{
-  clearInterval(heartbeat);socket?.destroy();process.stderr.write(error.stack+'\n');app.exit(1);
+  clearInterval(heartbeat);socket?.destroy();fs.writeFileSync(path.join(output,'error.txt'),error.stack);app.exit(1);
 });

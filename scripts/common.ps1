@@ -3,14 +3,16 @@ $SourceRoot = Split-Path -Parent $PSScriptRoot
 $CodexRoot = if ($env:CODEX_HOME) { [IO.Path]::GetFullPath($env:CODEX_HOME) } else { Join-Path $env:USERPROFILE '.codex' }
 $DataRoot = Join-Path $CodexRoot 'codex-quota-widget'
 $Utf8 = New-Object Text.UTF8Encoding($false)
+function Write-CodiBytesAtomic($Path,[byte[]]$Bytes) {
+    $temp = $Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+    try {
+        [IO.File]::WriteAllBytes($temp,$Bytes)
+        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp,$Path,[NullString]::Value) }
+        else { [IO.File]::Move($temp,$Path) }
+    } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+}
 function Write-JsonAtomic($Path,$Value) {
-    $temp = "$Path.$PID.tmp"
-    [IO.File]::WriteAllText($temp,($Value | ConvertTo-Json -Depth 20),$Utf8)
-    if ([IO.File]::Exists($Path)) {
-        $backup = "$Path.$PID.bak"
-        [IO.File]::Replace($temp,$Path,$backup)
-        [IO.File]::Delete($backup)
-    } else { [IO.File]::Move($temp,$Path) }
+    Write-CodiBytesAtomic $Path $Utf8.GetBytes(($Value | ConvertTo-Json -Depth 100))
 }
 function Get-CodexExecutable {
     $bundled = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin') -Filter codex.exe -Recurse -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)

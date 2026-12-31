@@ -6,7 +6,11 @@ branch `For-Codex`, commit `7fa45961c0e0bacc9bb08737f73b4491399956b0`.
 Copyright (c) 2026 MeteorNOX. Codex adaptation: Yang-huai406.
 
 Changes include project identifiers, local diagnostics and a reduced stage 1 supervisor.
-Other window design borrows its owner / WinEvent / viewport architecture. Reference artwork and audio are not copied or redistributed.
+Other window design borrows its owner / WinEvent / viewport architecture.
+The press and release interaction also takes inspiration from the bottom-anchored
+gesture in [dsh-whale-widget](https://github.com/moonlight328/dsh-whale-widget)
+and the For-Codex version above. CodexOshi uses its own animation and hit testing.
+Reference artwork and audio are not copied or redistributed.
 
 MIT License
 

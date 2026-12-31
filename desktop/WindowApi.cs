@@ -183,6 +183,7 @@ public static class QuotaWindows {
     }
     public static object[] DrainWheels() { var f=follower;return f==null?new object[0]:f.DrainWheels(); }
     public static bool DrainOutsideClick() { var f=follower;return f!=null&&f.DrainOutsideClick(); }
+    public static object DrainGapClick() { var f=follower;return f==null?null:f.DrainGapClick(); }
     public static bool WidgetVisible(long overlayValue) { return overlayValue != 0 && IsWindowVisible(new IntPtr(overlayValue)) && !IsIconic(new IntPtr(overlayValue)); }
     public static void Detach(long overlayValue) { StopFollowing(); var overlay = new IntPtr(overlayValue); uint pid; GetWindowThreadProcessId(overlay, out pid); if (Image((int)pid).EndsWith(@"\electron\dist\electron.exe", StringComparison.OrdinalIgnoreCase)) SetWindowLongPtr(overlay, -8, IntPtr.Zero); }
     public static void StopFollowing() { var f = follower; follower = null; if (f != null) f.Stop(); }
@@ -229,6 +230,8 @@ public static class QuotaWindows {
         public string Error = "";
         public long Events, Moves, Wheels;
         int outsideClick;
+        object gapClick;
+        public object DrainGapClick() { return Interlocked.Exchange(ref gapClick,null); }
         public bool DrainOutsideClick() { return Interlocked.Exchange(ref outsideClick,0)!=0; }
         readonly System.Collections.Generic.Queue<object> wheelQueue=new System.Collections.Generic.Queue<object>();
         public object[] DrainWheels() { lock(wheelQueue) { var result=wheelQueue.ToArray();wheelQueue.Clear();return result; } }
@@ -293,7 +296,13 @@ public static class QuotaWindows {
                         if(shape!=IntPtr.Zero)try {
                             // Region membership is independent of the 16ms
                             // ignore-mouse toggle; a quick entry click is internal.
-                            if(ScreenToClient(overlay,ref point) && GetWindowRgn(overlay,shape)>0 && !PtInRegion(shape,point.X,point.Y))Interlocked.Exchange(ref outsideClick,1);
+                            if(ScreenToClient(overlay,ref point) && GetWindowRgn(overlay,shape)>0) {
+                                if(!PtInRegion(shape,point.X,point.Y)) Interlocked.Exchange(ref outsideClick,1);
+                                // Only recheck a host click inside the overlay rectangle.
+                                // The renderer can leave transparent gaps inside this shape.
+                                else if(GetAncestor(WindowFromPoint(mouse.Position),2)==host)
+                                    Interlocked.Exchange(ref gapClick,new { x=point.X, y=point.Y });
+                            }
                         } finally { DeleteObject(shape); }
                     }
                     finally { if(context!=IntPtr.Zero)SetThreadDpiAwarenessContext(context); }

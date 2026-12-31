@@ -1,4 +1,4 @@
-(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.dialogueModel=factory();})(globalThis,()=>{
+(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('./view-model.js'));else root.dialogueModel=factory(root.quotaView);})(globalThis,(quotaView)=>{
   function presets(language='zh-CN'){
     const en=language==='en-US';
     return [
@@ -15,7 +15,26 @@
       ]
     ].map(rows=>rows.map(([id,label,zh,english])=>({id,label,template:en?english:zh})));
   }
-  const defaults=()=>({address:'主人',lines:[presets()[0][0].template,presets()[1][0].template]});
+  const defaults=()=>({address:'主人',lines:presets().map(rows=>rows[0].template)});
+  const displayAddress=(address,language)=>language==='en-US'&&address==='主人'?'Master':address;
+  const expandAddress=(line,address)=>line.replace(/\{称呼\}/g,()=>address);
+  function editablePreset(template,address,language){
+    const line=language==='en-US'?template.replace(/\{重置时间\}/g,'{resetTime}'):template;
+    return expandAddress(line,displayAddress(address,language));
+  }
+  // Older editors saved the expanded salutation. Match the entire line, never
+  // fragments of user text, and keep the original preferences language-neutral.
+  function localizedPreset(line,index,address,language){
+    for(const source of ['zh-CN','en-US']){
+      const match=presets(source)[index].find(({template})=>
+        line===template||line===expandAddress(template,address)||line===editablePreset(template,address,source));
+      if(match)return presets(language)[index].find(p=>p.id===match.id);
+    }
+  }
+  function editableLine(line,index,address,language){
+    const preset=localizedPreset(line,index,address,language);
+    return preset?editablePreset(preset.template,address,language):expandAddress(line,address);
+  }
   function validate(v){
     if(!v||Object.keys(v).some(k=>!['address','lines'].includes(k))||typeof v.address!=='string'||!v.address.trim()||v.address.length>32||!Array.isArray(v.lines)||v.lines.length!==2||[0,1].some(i=>typeof v.lines[i]!=='string'||!v.lines[i].trim()||v.lines[i].length>240))throw Error('请填写两段对话，每段最多 240 字。');
     return {address:v.address.trim(),lines:v.lines.map(s=>s.trim())};
@@ -26,22 +45,20 @@
   }
   function present(v,index,quota,now=Date.now(),language='zh-CN'){
     const en=language==='en-US',unknown=en?'Unknown':'未知';
-    const windows=Array.isArray(quota?.windows)?quota.windows:[];
-    const selected=windows.filter(w=>Number.isFinite(w.remainingPercent)).sort((a,b)=>a.remainingPercent-b.remainingPercent)[0]||windows[0];
-    const seconds=Number.isFinite(selected?.resetAt)?Math.max(0,Math.ceil(selected.resetAt-now/1000)):null;
-    const days=seconds===null?0:Math.floor(seconds/86400),hours=seconds===null?0:Math.floor(seconds%86400/3600),minutes=seconds===null?0:Math.floor(seconds%3600/60);
-    const reset=seconds===null?(en?'Reset time unknown':'重置时间未知'):seconds===0?(en?'Waiting for update':'等待更新'):en?`Resets in ${days?days+'d ':''}${hours}h ${minutes}m`:`${days?days+' 天 ':''}${hours} 小时 ${minutes} 分钟后重置`;
-    const resetDuration=seconds===null?unknown:seconds===0?(en?'Waiting for update':'等待更新'):days?(en?`${days}d ${hours}h`:`${days}天${hours}小时`):hours?(en?`${hours}h${minutes?' '+minutes+'m':''}`:`${hours}小时${minutes?minutes+'分钟':''}`):minutes?(en?`${minutes}m`:`${minutes}分钟`):(en?`${seconds}s`:`${seconds}秒`);
+    const {selected,stale}=quotaView.quotaState(quota,now);
+    const {seconds,text:reset,duration:resetDuration}=quotaView.resetInfo(selected?.resetAt,now,language);
     const remaining=Number.isFinite(selected?.remainingPercent)?Math.round(selected.remainingPercent)+'%':unknown;
     const count=Number.isSafeInteger(quota?.resetCredits?.availableCount)&&quota.resetCredits.availableCount>=0?String(quota.resetCredits.availableCount):unknown;
-    const values={'称呼':v.address,'剩余额度':remaining,'重置时间':resetDuration,'重置卡次数':count};
-    let template=v.lines[index===1?1:0];
-    if(index!==1&&(seconds===null||seconds===0)){
-      const matches=p=>p.template===template||p.template.replace(/\{称呼\}/g,()=>v.address)===template;
-      const builtin=presets()[0].some(matches)||presets('en-US')[0].some(matches);
-      if(builtin){const english=presets('en-US')[0].some(matches);template=seconds===null?(english?'{称呼}, the reset time is unavailable. I will check again.':'{称呼}，暂时还没查到重置时间，再等等我哦。'):(english?'{称呼}, the reset time has arrived. Let me refresh the quota.':'{称呼}，重置时间到了，等我更新一下额度哦。');}
-    }
-    return {line:template.replace(/\{(称呼|剩余额度|重置时间|重置卡次数)\}/g,(_,key)=>values[key]),reset,resetDuration,remaining,count,stale:Boolean(quota?.resetCredits?.stale)};
+    const i=index===1?1:0,preset=localizedPreset(v.lines[i],i,v.address,language);
+    let template=preset?.template||v.lines[i];
+    const hasReset=/\{(重置时间|resetTime)\}/.test(template);
+    if(preset&&i===0&&seconds===null)template=en?'{称呼}, the reset time is unavailable.':'{称呼}，暂时还没查到重置时间。';
+    if(preset&&i===0&&seconds===0)template=en?'{称呼}, waiting for a quota update.':'{称呼}，额度正在等待更新。';
+    const values={'称呼':preset?displayAddress(v.address,language):v.address,'剩余额度':remaining,'重置时间':resetDuration,resetTime:resetDuration,'重置卡次数':count};
+    const line=template.replace(/\{(称呼|剩余额度|重置时间|resetTime|重置卡次数)\}/g,(_,key)=>values[key]);
+    const warning=stale&&seconds!==0?(en?'Data needs updating':'数据待更新'):'';
+    const resetHint=[hasReset?'':reset,warning].filter(Boolean).join(' · ');
+    return {line,reset,resetDuration,hasReset,resetHint,remaining,count,stale:Boolean(quota?.resetCredits?.stale)};
   }
-  return {defaults,validate,upgrade,presets,present};
+  return {defaults,validate,upgrade,presets,editableLine,editablePreset,present};
 });

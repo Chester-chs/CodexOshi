@@ -59,15 +59,15 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));let heartbeat;
     const cases=[],footer=document.querySelector('.compact-line'),status=document.querySelector('#status');
     Object.assign(button.style,{left:'24px',top:'24px',width:'672px',height:'420px'});
     const rect=element=>{const r=element.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width};};
-    for(const language of ['zh-CN','en-US'])for(const scale of [.5,1])for(const remainingPercent of [0,99,100])for(const stale of [false,true])for(const footerWidth of [118,126,140,170,180,199,240,280,420]){
-      window.uiText.setLanguage(language);quota={windows:[{remainingPercent,label:'每周限额'}],stale};render();
+    for(const language of ['zh-CN','en-US'])for(const scale of [.5,1])for(const remainingPercent of [0,99,100])for(const state of ['fresh','stale','expired'])for(const footerWidth of [118,126,140,170,180,184,199,240,244,280,420]){
+      window.uiText.setLanguage(language);quota={windows:[{remainingPercent,label:'每周限额',resetAt:state==='expired'?1:null}],stale:state==='stale'};render();
       resident.style.width='672px';resident.style.height='420px';resident.style.transform='scale('+scale+')';
       Object.assign(footer.style,{left:'0px',right:'auto',width:footerWidth+'px'});
       const bar=rect(footer),number=rect(status),pin=rect(document.querySelector('#pin-control')),gear=rect(document.querySelector('#settings-open'));
       const range=document.createRange();range.selectNodeContents(status);const text=range.getBoundingClientRect();
       const widget=rect(button);
       const passed=status.textContent===remainingPercent+'%'&&text.width>0&&status.scrollWidth<=status.clientWidth&&text.left>=number.left-.5&&text.right<=number.right+.5&&number.right<=pin.left+.5&&pin.right<=gear.left+.5&&gear.right<=bar.right+.5&&number.left>=bar.left-.5&&bar.right<=widget.right+.5&&bar.bottom<=widget.bottom+.5;
-      cases.push({language,scale,remainingPercent,stale,footerWidth,passed,clientWidth:status.clientWidth,scrollWidth:status.scrollWidth,textWidth:text.width,bar,number,pin,gear});
+      cases.push({language,scale,remainingPercent,state,footerWidth,passed,clientWidth:status.clientWidth,scrollWidth:status.scrollWidth,textWidth:text.width,bar,number,pin,gear});
     }
     return cases;
   })()`);

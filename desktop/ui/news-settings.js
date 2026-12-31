@@ -12,12 +12,14 @@
   const statuses={unchecked:'尚未检查',available:'发现新版本 {version}',current:'已是当前版本',ahead:'本机版本领先于仓库', 'rate-limited':'请求受限，稍后自动重试','network-unavailable':'暂时无法连接，保留上次结果','github-access':'仓库为私有或不可访问，请登录有权限的 GitHub CLI 账号','invalid-version':'版本信息无效','response-too-large':'数据源响应异常'};
   function renderUpdate(){
     const busy=updatePending||activeUpdates.has(update.status),available=snapshot?.version.status==='available';
-    const completedAvailable=update.status==='complete'&&update.version===snapshot?.version.latest;
+    const manual=update.status==='manual';
+    const completed=update.status==='complete'&&update.version===snapshot?.version.current;
     const button=$('version-update'),result=$('update-result');
-    button.hidden=!busy&&(!available||completedAvailable);button.disabled=busy;button.setAttribute('aria-busy',String(busy));button.textContent=t(busy?'更新中…':'一键更新');
+    button.hidden=manual||(!busy&&!available);button.disabled=busy||manual;button.setAttribute('aria-busy',String(busy));button.textContent=t(busy?'更新中…':'一键更新');
     let message='';
     if(updateStatuses[update.status])message=t(updateStatuses[update.status]);
-    else if(update.status==='complete')message=update.version?t('已更新至 {version}。',{version:update.version}):t('更新已完成。');
+    else if(manual&&available)message=t('macOS 请从 GitHub 下载新版并按说明手动更新。');
+    else if(completed&&!available)message=t('已更新至 {version}。',{version:update.version});
     else if(update.status==='failed')message=t(updateErrors[update.error]||'更新未完成，请重试。');
     else if(updateReadFailed)message=t('更新状态暂不可读取，仍可检查更新。');
     result.textContent=message;result.hidden=!message;result.classList.toggle('update-error',update.status==='failed');
@@ -30,7 +32,7 @@
   }
   async function check(kind){const button=$(kind+'-check');button.disabled=true;$(kind+'-result').textContent=t('正在检查…');try{const result=await window.widget.newsCheck(kind);if(!result.ok)throw Error();snapshot=result.state;render();}catch{$(kind+'-result').textContent=t('检查未完成，请重试。');}finally{button.disabled=false;}}
   $('version-update').onclick=async()=>{
-    if(updatePending||activeUpdates.has(update.status)||snapshot?.version.status!=='available')return;
+    if(update.status==='manual'||updatePending||activeUpdates.has(update.status)||snapshot?.version.status!=='available')return;
     updatePending=true;updateReadFailed=false;update={status:'preparing'};updateRevision++;renderUpdate();const revision=updateRevision;
     try{
       const result=await window.widget.updateStart();

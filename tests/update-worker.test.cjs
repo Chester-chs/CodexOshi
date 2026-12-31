@@ -11,8 +11,8 @@ test('start resolution follows a valid installed release using the explicit data
   script+=`Write-JsonAtomic ${quote(path.join(data,'installation.json'))} @{sourceRoot=${quote(root)};activeRoot=${quote(dir)}}; if((Get-CodiActiveRoot -DataDirectory ${quote(data)} -FallbackRoot ${quote(root)}) -ne ${quote(root)}) { throw 'Outside release accepted' }`;
   powershell(script);
 }));
-function transactionFixture(dir){
-  const data=path.join(dir,'codex home','codex-quota-widget'),job=path.join(data,'updates','job-1'),app=path.join(job,'app'),cache=path.join(dir,'codex home','plugins','cache','personal','codex-quota-widget','0.1.0');
+function transactionFixture(dir,jobId='job-1'){
+  const data=path.join(dir,'codex home','codex-quota-widget'),job=path.join(data,'updates',jobId),app=path.join(job,'app'),cache=path.join(dir,'codex home','plugins','cache','personal','codex-quota-widget','0.1.0');
   const write=(p,s)=>{fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,s);};
   for(const f of ['desktop/supervisor.ps1','desktop/bridge-cleanup.ps1','desktop/bridge-health.cjs','desktop/main.cjs','desktop/WidgetLauncher.cs','scripts/common.ps1','scripts/start.ps1','scripts/stop.ps1','scripts/apply-update.ps1','runtime/mcp.cjs'])write(path.join(app,f),'candidate '+f);
   write(path.join(app,'package.json'),JSON.stringify({name:'codex-quota-widget',version:'0.2.0'}));write(path.join(app,'package-lock.json'),'{}');write(path.join(app,'.codex-plugin/plugin.json'),JSON.stringify({name:'codex-quota-widget',version:'0.1.0'}));write(path.join(app,'.mcp.json'),'{}');
@@ -24,6 +24,18 @@ function harness(f,body){return `. ${quote(path.join(root,'scripts','apply-updat
 test('transaction installs a release without changing checkout or user data and preserves startup opt-out',()=>fixture(dir=>{
   const f=transactionFixture(dir);powershell(harness(f,`function Set-ScheduledTask { throw 'Startup opt-out changed' }; Invoke-CodiUpdate; if($script:startedRoot -notlike '*releases*') { throw 'Release not started' }`));
   const receipt=JSON.parse(fs.readFileSync(path.join(f.data,'installation.json'))),state=JSON.parse(fs.readFileSync(path.join(f.data,'update-state.json')));assert.equal(receipt.sourceRoot,root);assert.equal(receipt.installedAt,'original');assert.match(receipt.activeRoot,/releases/);assert.equal(state.status,'complete');assert.ok(state.ownerPid>0);assert.equal(fs.readFileSync(path.join(f.cache,'runtime','mcp.cjs'),'utf8'),'candidate runtime/mcp.cjs');assert.equal(fs.readFileSync(path.join(f.cache,'unrelated.txt'),'utf8'),'keep cached extra');assert.equal(fs.readFileSync(path.join(f.data,'desktop-runtime','node_modules','electron','dist','electron.exe'),'utf8'),'new runtime');assert.equal(fs.readFileSync(path.join(f.data,'characters','art.png'),'utf8'),'keep artwork');assert.equal(fs.readFileSync(path.join(f.data,'panel-preferences.json'),'utf8'),'keep settings');assert.equal(fs.existsSync(path.join(f.data,'update-pending.json')),false);
+}));
+test('updating after a reinstall keeps the old release untouched and recovers the new job',()=>fixture(dir=>{
+  const id=require('node:crypto').randomUUID(),f=transactionFixture(dir,id);
+  const previous=path.join(f.data,'releases','0.2.0-aaaaaaaaaaaa','local.txt');
+  f.write(previous,'user copy');
+  powershell(harness(f,'Invoke-CodiUpdate'));
+  const receipt=JSON.parse(fs.readFileSync(path.join(f.data,'installation.json')));
+  assert.equal(receipt.activeRoot,path.join(f.data,'releases','0.2.0-setup-'+id.replaceAll('-','')));
+  assert.equal(fs.readFileSync(previous,'utf8'),'user copy');
+  f.write(path.join(f.data,'update-pending.json'),JSON.stringify({jobDir:f.job}));
+  powershell(harness(f,`Invoke-CodiUpdate; if($script:startedRoot -ne ${quote(receipt.activeRoot)}) { throw 'Recovered wrong root' }`));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.data,'update-state.json'))).status,'complete');
 }));
 test('release without its pipe recovery helper is rejected before replacing the active installation',()=>fixture(dir=>{
   const f=transactionFixture(dir);

@@ -17,6 +17,7 @@ try {
     foreach ($name in @('Install-CodexOshi.ps1', 'Install-CodexOshi.cmd', 'README.txt')) {
         Copy-Item -LiteralPath (Join-Path $sourceRoot ('packaging\nodegit\' + $name)) -Destination $stage
     }
+    Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts\install-support.ps1') -Destination $stage
     $manifest = @{ version = $version; commit = $commit } | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $stage 'release.json'), $manifest, (New-Object Text.UTF8Encoding($false)))
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }

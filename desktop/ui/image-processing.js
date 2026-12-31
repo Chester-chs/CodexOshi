@@ -42,5 +42,21 @@
     if(!remove&&(cropped.width<width||cropped.height<height))reason+=' · 白色/透明边距已裁剪';
     return {data,bounds:cropped,backgroundRemoved,reason};
   }
-  return {prepareImage,horizontalRows};
+  // One bit per block. Mark any painted pixel so thin outlines remain clickable.
+  // No RGB data, filenames or image bytes cross the renderer bridge.
+  function hitMask(image,r){
+    const step=Math.max(1,Math.ceil(Math.max(r.width,r.height)/256));
+    const width=Math.ceil(r.width/step),height=Math.ceil(r.height/step);
+    const bits=new Uint8Array(Math.ceil(width*height/8));
+    for(let y=0;y<r.height;y++){
+      const row=Math.floor(y/step)*width;
+      const offset=((r.y+y)*image.width+r.x)*4+3;
+      for(let x=0;x<r.width;x++)if(image.data[offset+x*4]>8){
+        const bit=row+Math.floor(x/step);
+        bits[bit>>3]|=1<<(bit&7);
+      }
+    }
+    return {width,height,step,bits};
+  }
+  return {prepareImage,horizontalRows,hitMask};
 });

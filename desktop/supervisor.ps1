@@ -83,6 +83,7 @@ try {
                 $hostState['revision']=[QuotaWindows]::VisibilityRevision()
                 $hostState['nativeWheel']=[QuotaWindows]::DrainWheels()
                 $hostState['outsideClick']=[QuotaWindows]::DrainOutsideClick()
+                $hostState['gapClick']=[QuotaWindows]::DrainGapClick()
                 $hostState.Remove('mouseButtons') | Out-Null; $hostState.Remove('mouseSampleAt') | Out-Null
                 # Ordinary location changes stay native; Chromium only needs dimensions / DPI.
                 $hostState.bounds = @{width=$hostState.bounds.width;height=$hostState.bounds.height}

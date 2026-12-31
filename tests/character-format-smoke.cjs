@@ -8,7 +8,12 @@ protocol.registerSchemesAsPrivileged([{scheme:'character',privileges:{standard:t
 app.setPath('userData',path.join(output,'chromium'));app.disableHardwareAcceleration();
 app.whenReady().then(async()=>{
   await fs.mkdir(output,{recursive:true});
-  const store=new CharacterStore(path.join(output,'characters'));await store.init();for(const name of await store.names())await store.remove(name);await store.create('格式几何');
+  const store=new CharacterStore(await fs.mkdtemp(path.join(output,'characters-')));await store.init();await store.create('格式几何');
+  for(const [channel,value] of Object.entries({
+    'news-read':{version:{current:'test',status:'unchecked'}},'update-read':{status:'idle'},
+    'dialogue-read':require('../desktop/ui/dialogue-model.js').defaults(),'sound-read':null,
+    'panel-preferences-read':{width:480,height:560,language:'zh-CN'}
+  }))ipcMain.handle(channel,()=>value);
   const win=new BrowserWindow({show:false,width:720,height:480,frame:false,transparent:true,webPreferences:{preload:path.resolve(__dirname,'../desktop/preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});
   const ready=new Promise(r=>ipcMain.once('ready',r));installCharacters(win,store);await win.loadFile(path.resolve(__dirname,'../desktop/ui/index.html'));await ready;
   const view=layout({x:400,y:40},720,480,false,1);win.setShape(shape(view.regions,720,480,view.sizes));win.webContents.send('layout',view);
@@ -30,14 +35,16 @@ app.whenReady().then(async()=>{
   for(const [label,file]of inputs){
     const before=await fs.stat(file),bytes=await fs.readFile(file);const result=await invoke(file);assert.equal(result.ok,true,result.error);
     win.webContents.send('quota',{windows:[{remainingPercent:80}]});
-    const expected=result.snapshot.characters[0].image.url;let display;
+    const active=result.snapshot.characters.find(c=>c.name===result.snapshot.active);
+    assert.ok(active?.image?.url,'the imported role must be selected');
+    const expected=active.image.url;let display;
     const deadline=Date.now()+3000;do{await new Promise(r=>setTimeout(r,50));display=await win.webContents.executeJavaScript(`(()=>{const c=document.querySelector('#character-canvas');return {source:c.dataset.source,frames:Number(c.dataset.frames),pixels:[...c.getContext('2d').getImageData(0,0,c.width,c.height).data].filter((v,i)=>i%4===3&&v).length}})()`);}while(display.source!==expected&&Date.now()<deadline);
     assert.equal(display.source,expected,label+' must decode instead of placeholder fallback');assert.ok(display.pixels>0);
-    assert.deepEqual(await fs.readFile(file),bytes);assert.equal((await fs.stat(file)).mtimeMs,before.mtimeMs);cases.push({label,ok:result.ok,mime:(await store.asset('格式几何','portrait')).mime,display});
+    assert.deepEqual(await fs.readFile(file),bytes);assert.equal((await fs.stat(file)).mtimeMs,before.mtimeMs);cases.push({label,ok:result.ok,mime:(await store.asset(active.name,'portrait')).mime,display});
   }
   const chosen=await invoke(path.join(__dirname,'fixtures/geometry.jpg')),quotaCases=[];for(const remaining of [80,40,15,3]){
     assert.equal(chosen.ok,true);win.webContents.send('quota',{windows:[{remainingPercent:remaining}]});await new Promise(r=>setTimeout(r,250));
-    const source=await win.webContents.executeJavaScript(`document.querySelector('#character-canvas').dataset.source`);assert.equal(source,chosen.snapshot.characters[0].image.url);quotaCases.push({remaining,source});
+    const source=await win.webContents.executeJavaScript(`document.querySelector('#character-canvas').dataset.source`);assert.equal(source,chosen.snapshot.characters.find(c=>c.name===chosen.snapshot.active).image.url);quotaCases.push({remaining,source});
   }
   const invalid=await invoke(path.join(output,'text.png'));assert.equal(invalid.ok,false);assert.match(invalid.error,/PNG.*JPG.*JPEG.*WebP.*GIF.*BMP/);
   selected=path.join(output,'text.png');await win.webContents.executeJavaScript(`document.querySelector('#character-tab').click();document.querySelector('.upload-character').click()`);await new Promise(r=>setTimeout(r,200));
@@ -47,4 +54,4 @@ app.whenReady().then(async()=>{
   assert.equal((await invoke(path.join(__dirname,'fixtures/geometry.jpg'))).ok,true,'IPC must remain usable after invalid input');
   const bmpDecoderSupport=await win.webContents.executeJavaScript(`ImageDecoder.isTypeSupported('image/bmp')`);
   await fs.writeFile(path.join(output,'format-smoke.json'),JSON.stringify({filter,cases,quotaCases,invalid,visibleError,sizeError,dimensionError,bmpDecoderSupport},null,2));app.quit();
-}).catch(e=>{process.stderr.write(e.stack||String(e));app.exit(1);});
+}).catch(async e=>{await fs.writeFile(path.join(output,'error.txt'),e.stack||String(e));app.exit(1);});

@@ -4,10 +4,10 @@
 
 ## 功能
 
-- **直观查看额度**：剩余百分比、进度条、重置倒计时，以及账户数据提供的可用重置卡次数。数据过期时常驻额度条会标出「旧数据」，并保留最后读到的百分比。CodexOshi 只展示重置卡，不使用重置卡。
+- **额度管理**显示剩余百分比、倒计时和本机时区的重置日期与时刻。最后一分钟按秒倒计时。到点后等待新读数，窄条上的状态圆点可悬停查看。CodexOshi 只显示重置卡次数，不会使用重置卡。
 - **按时间查看 token**：24 小时按小时分为 24 柱，7 天和 30 天按每天一柱展示，同时提供所选总量与精确数值。当前小时／当天尚未结束。
 - **一张立绘即可使用**：直接上传、切换角色、去除简单背景，并在本机预览中调整取景。旧版多态角色仍可使用。
-- **两段点击对话**：点击立绘始终显示第一段重置信息，点击气泡才循环切换两段内容。关闭气泡后从第一段重新开始。可在设置页直接编辑，也可选择预设。
+- **点击互动**时，按下立绘会轻轻压扁，松开回弹。点击人物播放音效并显示第一句，点击气泡切换下一句。拖动或取消时不会播放音效。内置台词随界面语言切换，自定义文字原样保留。
 - **立绘尺寸调节**：高度与宽度放在一起，都有滑杆和可输入的数字；「恢复默认」恢复高度 280、自动宽度和居中取景。进度条位于人物下方。
 - **跟随窗口**：点击额度条齿轮旁的图钉即可切换固定，亮起表示已固定。固定时人物位于右下角，与窗口右侧和底部保持 24 px 间距。Windows 上只有与输入框重叠时才上移避让，空间足够后回到右下角；缩小 Codex 窗口时，人物与额度条一起等比缩小，仅显示额度条时也会缩小。固定开关只控制位置，切换时不会改变当前大小。宽度调节会实际改变立绘宽度，同时保持人物比例。关闭固定后可拖动，移过窗口中线时人物会朝内翻转。
 - **统一设置卡片**：点击进度条旁的齿轮，查看额度管理、token 用量、角色、外观选择。卡片可调节大小，点击空白处关闭；每次重新打开都回到「额度管理」，并自动开启键盘操作。
@@ -49,7 +49,7 @@
 - 初次安装需要联网：安装包自带一份 Node.js 24，并下载 Electron。不会修改系统级 Node 安装或 PATH。
 - 账户额度读取和版本检查需要联网，无需另外填写 API Key。
 
-不需要 MSVC、C++ 原生模块或额外 C# SDK。当前实现不支持 macOS、Linux。
+Windows 安装包无需 MSVC 或额外的 C# SDK。[实验性 macOS 版本](../macOS使用说明.txt) 需手动安装和更新。暂不支持 Linux。
 
 **使用完整 Windows 安装包不必单独安装 Git 或 Node.js。** 如果电脑已有带 npm 的 Node.js 24+ 和 Git，也可以选择更小的 ZIP 安装包，直接复用现有工具。
 
@@ -69,7 +69,7 @@
 2. 双击 **Install-CodexOshi.cmd**。脚本会检查工具、克隆指定发布版本、校验对应提交，然后运行 CodexOshi 安装脚本。过程中仍需联网下载 Electron。
 3. 完全退出并重新打开 Codex，新建聊天。
 
-这个 ZIP 不自带 Node.js。若电脑里已有 CodexOshi 源码目录，安装会停止；已安装用户请使用设置中的「一键更新」。
+请将 ZIP 中的全部文件解压到同一目录。下载中断或卸载后，可重新运行最新版 EXE 或 ZIP 安装包。安装器会核对已有安装，保留角色、设置和本地源码改动。若目录无法识别或另一次更新尚在运行，安装器会停止。若提示文件被占用，请完全退出 Codex 后重试。
 
 ### 方法三：让 Codex 帮你安装
 
@@ -120,20 +120,25 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 
 ![关闭挂件后保留的小开关](images/codi-switch-off.png)
 
-若需停止整个后台监控（包括小开关）或重新启动，可使用 PowerShell：
+## Windows 停止、启动与卸载
+
+一键更新后，原源码目录可能仍保留旧脚本。请从[最新发布页](https://github.com/Chester-chs/CodexOshi/releases/latest)下载 **Source code (zip)**，解压后在含有 `package.json` 的目录打开 PowerShell。请使用安装时的 Windows 账号和 `CODEX_HOME`，只运行所需的命令。
 
 ```powershell
-# 启动后台监控；保留已保存的可见开关状态
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugins\codex-quota-widget\scripts\start.ps1"
-
-# 停止后台监控，保留角色和设置
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugins\codex-quota-widget\scripts\stop.ps1"
+# 停止监控，保留角色和设置
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop.ps1
 ```
 
-停止会保存后台监控的停用状态，再次启动会重新启用。卸载用以下命令：移除登录任务与插件条目，保留用户数据。
+重新启动时，调用原安装目录中的启动脚本。
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugins\codex-quota-widget\scripts\uninstall.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugins\codex-quota-widget\scripts\start.ps1"
+```
+
+如需卸载，请完全退出 Codex，在刚解压的新版目录中运行以下命令。脚本核验安装信息后移除插件注册和登录任务，保留本地角色、设置与源码。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1
 ```
 
 ## 使用方法
@@ -153,7 +158,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugin
 - **更新联网**：读取固定的公开 GitHub 仓库；点击「一键更新」后下载仓库更新包，依赖变化时下载所需运行环境。不会向这些地址发送 Codex 令牌、对话或立绘，也无需 GitHub 登录。
 - **图片仅在本机**：按内容校验 PNG、JPEG、WebP、GIF、BMP，单文件最多 10 MiB、单边最多 4096 像素；不支持 HEIC。上传入口只复制本机原图，替换保留此前副本，没有图片上传到网络的入口。
 - **旧角色兼容**：明确选择的单张立绘优先；否则按 `ready > tired > low > exhausted` 选择第一张可用图。读取不删除旧图、不改写旧设置。
-- **token 统计范围**：汇总本机现存 Codex 会话的 token-count 正增量，非账户官方总量，不含已删除会话和其他电脑的数据。索引中／部分覆盖提示表示统计尚不完整。
+- **Token 统计**覆盖本机现存的 `.jsonl` 和 `.jsonl.zst` 会话。同名的原始文件和压缩副本只计算一次。首次重建索引可能需要一些时间。文件无法读取、损坏或超过处理上限时，会显示“部分覆盖”。统计不含已删除会话和其他电脑上的数据。
+- **后台活动**在 Windows 上会随 Codex 切换。最小化或切到其他应用时暂停新额度请求和索引，返回后继续。在途请求可能完成。
 - **额度时效**：读取失败保留可用数据，并标出更新年龄或状态。重置时间到达不会自行伪造已恢复额度；重置卡数据不可用时保持未知。
 - **本机存储**：数据位于 `<CODEX_HOME>\codex-quota-widget`；未设置 `CODEX_HOME` 时为 `%USERPROFILE%\.codex\codex-quota-widget`。源码、插件缓存和用户数据分离；认证令牌不写入挂件诊断文件。
 

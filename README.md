@@ -15,7 +15,7 @@
 
 ## What you can do
 
-- See remaining quota and the reset countdown at a glance.
+- See remaining quota, a countdown and the reset time in your time zone.
 - View local token usage for the last 24 hours, 7 days or 30 days.
 - Upload your favorite anime or game character; **transparent chibis or portraits work best**.
 - Customize colors, dialogue and click sounds.
@@ -49,7 +49,7 @@ Check that the companion appears; ask me to restart Codex if needed.
 
 - **Gear:** settings, character uploads and the on/off switch.
 - **Pin:** toggle fixed placement; highlighted means pinned.
-- **Character:** open dialogue. Click the bubble for the next line.
+- **Character** — press to squish, release to open the first line. Click the bubble for the next line.
 - **Keyboard:** `Tab` / `Shift+Tab` to navigate, `Enter` / `Space` to activate, `Esc` to close settings. [All shortcuts](docs/guide.md#settings-keyboard-shortcuts)
 
 Images stay on your computer. Token charts cover local sessions, not account-wide totals. CodexOshi reads usage without generating model replies and **never spends reset credits**. Use artwork you have permission to use.

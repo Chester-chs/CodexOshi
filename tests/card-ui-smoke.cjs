@@ -30,11 +30,28 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms)),state=()=>JSON.parse(fs.readFil
   await waitFor(`!document.querySelector('#speech').hidden`);
   assert.equal(state().expanded,false);assert.equal(state().speechVisible,true);assert.equal(state().speechIndex,0);assert.equal(state().region[1].width,280);
   assert.ok((await js(`document.querySelector('#speech-text').textContent`)).includes(restart?'测试称呼':'主人'));assert.match(await js(`document.querySelector('#speech-credits').textContent`),/2/);
+  const resetQuota=(seconds,stale=false)=>({...quota,stale,windows:[{...quota.windows[1],resetAt:Date.now()/1000+seconds}]});
+  win.webContents.send('quota',resetQuota(23,!restart));
+  if(restart){
+    await waitFor(`/^Resets in [0-9]+s$/.test(document.querySelector('#speech-reset').textContent)`);
+  }else{
+    await waitFor(`document.querySelector('#speech-text').textContent.includes('秒')&&document.querySelector('#speech-reset').textContent==='数据待更新'`);
+  }
+  assert.equal(await js(`document.querySelector('#speech-reset').hidden`),false);
+  if(!restart){
+    win.webContents.send('quota',resetQuota(-1));
+    await waitFor(`document.querySelector('#speech-text').textContent.includes('等待更新')`);
+    assert.equal(await js(`document.querySelector('#status').textContent`),'55%');
+    assert.equal(await js(`document.querySelector('#speech-reset').hidden`),true);
+    assert.match(await js(`document.querySelector('#widget').title`),/等待更新/);
+  }
+  win.webContents.send('quota',quota);
+  await waitFor(`document.querySelector('#widget').title.includes('${restart?'Live quota':'实时额度'}')`);
   const r=state().region[1];
   async function captureSpeech(name){await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await delay(80);const full=await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true}),[w,h]=win.getContentSize();fs.writeFileSync(path.join(output,name),full.resize({width:w*2,height:h*2}).crop({x:r.x*2,y:r.y*2,width:r.width*2,height:r.height*2}).toPNG());}
   await captureSpeech('speech.png');
   await clickAt(portrait.x+Math.round(portrait.width/2),portrait.y+80);assert.equal(state().speechIndex,0);
-  await clickAt(r.x+140,r.y+66);assert.equal(state().speechIndex,1);assert.match(await js(`document.querySelector('#speech-text').textContent`),/每一步都算数/);
+  await clickAt(r.x+140,r.y+66);assert.equal(state().speechIndex,1);assert.match(await js(`document.querySelector('#speech-text').textContent`),restart?/every step counts/:/每一步都算数/);
   assert.equal(await js(`getComputedStyle(document.querySelector('.speech-data')).display`),'none','Second dialogue must not show countdown or reset cards');
   await captureSpeech('speech-second.png');
   const typography=await js(`(()=>{const s=getComputedStyle(document.querySelector('#speech-text'));return {family:s.fontFamily,weight:s.fontWeight,size:s.fontSize}})()`);
@@ -52,6 +69,12 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms)),state=()=>JSON.parse(fs.readFil
   assert.equal(state().expanded,true);assert.equal(state().speechVisible,false);assert.equal(state().clicks,5);
   await waitFor(`document.querySelector('#keyboard-mode').getAttribute('aria-pressed')==='true'`);
   assert.equal(await js(`document.activeElement?.id`),'quota-tab');assert.equal(state().textEditing,true);
+  await waitFor(`document.querySelector('.reset-local')?.textContent.includes('${restart?'Local time':'本机时间'}')`);
+  win.webContents.send('quota',resetQuota(-1));
+  await waitFor(`document.querySelector('#metadata').textContent.includes('${restart?'Waiting for update':'等待更新'}')`);
+  assert.equal(await js(`document.querySelector('.reset-local')`),null);
+  win.webContents.send('quota',quota);
+  await waitFor(`document.querySelector('.reset-local')!==null`);
   socket.write(JSON.stringify({token:bridge.token,state:{hostAlive:true,attached:true,visible:true,dpi:96,bounds:dimensions,outsideClick:true}})+'\n');await delay(150);assert.equal(state().expanded,false);await clickAt(gear.x,gear.y);
   await js(`window.widget.gesture({type:'drag',x:950,y:80});window.widget.gesture({type:'end'})`);await waitFor(`!document.querySelector('#details').hidden`);await delay(100);
   async function capture(name){await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await delay(80);const r=state().region[1];fs.writeFileSync(path.join(output,name),(await win.webContents.capturePage(r,{stayHidden:true,stayAwake:true})).toPNG());}
@@ -70,29 +93,44 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms)),state=()=>JSON.parse(fs.readFil
   const saved=()=>JSON.parse(fs.readFileSync(path.join(data,'panel-preferences.json'),'utf8'));assert.deepEqual(saved(),{width:620,height:720,language:'zh-CN',dockBottomRight:false});await capture('card-large-zh.png');
   const langPoint=await js(`(()=>{const r=document.querySelector('[data-language="en-US"]').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);await clickAt(langPoint.x,langPoint.y);await waitFor(`document.documentElement.lang==='en-US'`);await delay(100);assert.equal(saved().language,'en-US');
   const tabs=await js(`[...document.querySelectorAll('nav button')].map(b=>b.textContent)`);assert.deepEqual(tabs,['Quota','Tokens','Character','Appearance']);assert.equal(await js(`document.querySelector('#cards article>strong').textContent`),'5-hour limit');await capture('card-en.png');
-  await js(`document.querySelector('#token-tab').click()`);assert.equal(await js(`document.querySelector('#token-range-label').textContent`),'Last 24 hours');assert.equal(await js(`document.querySelectorAll('.chart-bar').length`),24);for(const [period,count]of [['days7',7],['days30',30]]){await js(`document.querySelector('[data-period="${period}"]').click()`);assert.equal(await js(`document.querySelectorAll('.chart-bar').length`),count);} await capture('card-token-en.png');
+  // A hidden fixture deliberately does not run account or token polling.
+  win.webContents.send('tokens',tokens);
+  await js(`document.querySelector('#token-tab').click()`);assert.equal(await js(`document.querySelector('#token-range-label').textContent`),'Last 24 hours');await waitFor(`document.querySelectorAll('.chart-bar').length===24`);for(const [period,count]of [['days7',7],['days30',30]]){await js(`document.querySelector('[data-period="${period}"]').click()`);assert.equal(await js(`document.querySelectorAll('.chart-bar').length`),count);} await capture('card-token-en.png');
   await js(`document.querySelector('#character-tab').click()`);assert.equal(await js(`document.querySelector('#character-upload').compareDocumentPosition(document.querySelector('.dialogue-settings')) & Node.DOCUMENT_POSITION_FOLLOWING`),4);await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await delay(100);await js(`window.wheelDetails=[];document.addEventListener('wheel',e=>wheelDetails.push({target:e.target.id,delta:e.deltaY,cancelled:e.defaultPrevented}),true)`);const body=await js(`(()=>{const r=document.querySelector('#panel-body').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);win.webContents.sendInputEvent({type:'mouseMove',x:body.x,y:body.y});await delay(50);win.webContents.sendInputEvent({type:'mouseWheel',x:body.x,y:body.y,deltaX:0,deltaY:-400,wheelTicksY:-400/120,canScroll:true});for(let n=0;n<4;n++){await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await delay(100);}const wheelInfo=await js(`(()=>{const b=document.querySelector('#panel-body');return {top:b.scrollTop,height:b.scrollHeight,client:b.clientHeight,hit:document.elementFromPoint(${body.x},${body.y})?.id,events:wheelDetails}})()`);fs.writeFileSync(path.join(output,'wheel-debug.json'),JSON.stringify(wheelInfo));assert.ok(wheelInfo.top>0,JSON.stringify(wheelInfo));await js(`document.querySelector('#panel-body').scrollTop=10000`);await delay(50);assert.equal(await js(`document.querySelector('#character-upload').textContent`),'Upload portrait');assert.equal(await js(`document.querySelector('[data-i18n="自动去背景"]').textContent`),'Remove background');assert.ok((await js(`document.querySelector('#character-notice').textContent`)).startsWith('Use an image')); assert.equal(await js(`document.querySelector('#close').getBoundingClientRect().y`),initial.close.y);
   await js(`document.querySelector('#panel-body').scrollTop=0`);await capture('character-manager.png');
   assert.equal(await js(`document.querySelectorAll('#dialogue-first-presets button').length`),3);assert.equal(await js(`document.querySelectorAll('#dialogue-second-presets button').length`),4);
-  const oldDialogue=await js(`window.widget.dialogueRead()`);await js(`document.querySelector('#dialogue-first-presets [data-preset="brief"]').click();document.querySelector('#dialogue-second-presets [data-preset="rest"]').click()`);
+  const oldDialogue=await js(`window.widget.dialogueRead()`);
+  const firstLine=()=>js(`document.querySelector('#dialogue-first').value`),secondLine=()=>js(`document.querySelector('#dialogue-second').value`);
+  assert.equal(await firstLine(),'Master, your quota resets in {resetTime}.');
+  assert.match(await secondLine(),/^Master, every step counts/);
+  await js(`document.querySelector('#dialogue-first-presets [data-preset="brief"]').click();document.querySelector('#dialogue-second-presets [data-preset="rest"]').click()`);
   assert.match(await js(`document.querySelector('#dialogue-first').value`),/reset countdown/);assert.match(await js(`document.querySelector('#dialogue-second').value`),/Take a break/);assert.deepEqual(await js(`window.widget.dialogueRead()`),oldDialogue,'Presets must only fill the draft until Save');
   assert.equal(await js(`document.querySelector('#dialogue-second-presets [data-preset="rest"]').getAttribute('aria-pressed')`),'true');await js(`document.querySelector('#dialogue-second').value='my own message';document.querySelector('#dialogue-second').dispatchEvent(new Event('input'))`);assert.equal(await js(`document.querySelectorAll('#dialogue-second-presets [aria-pressed="true"]').length`),0);
-  await js(`document.querySelector('[data-language="zh-CN"]').click()`);await waitFor(`document.documentElement.lang==='zh-CN'`);assert.equal(await js(`document.querySelector('#dialogue-second-presets [data-preset="rest"]').textContent`),'休息关怀');assert.equal(await js(`document.querySelector('#dialogue-second').value`),'my own message');
-  await js(`document.querySelector('[data-language="en-US"]').click()`);await waitFor(`document.documentElement.lang==='en-US'`);assert.equal(await js(`document.querySelector('#dialogue-second').value`),'my own message');await js(`document.querySelector('#dialogue-cancel').click()`);assert.equal(await js(`document.querySelector('#dialogue-second').value`),oldDialogue.lines[1].replace(/\{称呼\}/g,()=>oldDialogue.address));
+  await js(`document.querySelector('[data-language="zh-CN"]').click()`);await waitFor(`document.documentElement.lang==='zh-CN'`);assert.equal(await js(`document.querySelector('#dialogue-second-presets [data-preset="rest"]').textContent`),'休息关怀');assert.equal(await secondLine(),'my own message');
+  assert.equal(await firstLine(),'主人，重置倒计时：{重置时间}。');
+  await js(`document.querySelector('[data-language="en-US"]').click()`);await waitFor(`document.documentElement.lang==='en-US'`);assert.equal(await secondLine(),'my own message');
+  assert.equal(await firstLine(),'Master, reset countdown: {resetTime}.');
+  assert.deepEqual(await js(`window.widget.dialogueRead()`),oldDialogue);
+  await js(`document.querySelector('#dialogue-cancel').click()`);assert.match(await secondLine(),/^Master, every step counts/);
+  assert.equal(await firstLine(),'Master, your quota resets in {resetTime}.');
   assert.equal(await js(`document.querySelector('#dialogue-address')`),null);await js(`document.querySelector('#dialogue-first').scrollIntoView({block:'center'});document.querySelector('#dialogue-first').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);await delay(100);assert.match(win.getTitle(),/Text editing/);assert.equal(await js(`document.querySelector('#dialogue-first').readOnly`),false);await js(`document.querySelector('#dialogue-first').select()`);win.webContents.sendInputEvent({type:'keyDown',keyCode:'A',modifiers:['control']});win.webContents.sendInputEvent({type:'keyUp',keyCode:'A',modifiers:['control']});await win.webContents.insertText('测试称呼，继续加油。');await js(`document.querySelector('#dialogue-save').click()`);await delay(150);assert.match(win.getTitle(),/Text editing/);const savedDialogue=JSON.parse(fs.readFileSync(path.join(data,'dialogue-preferences.json'),'utf8'));assert.equal(savedDialogue.address,'主人');assert.equal(savedDialogue.lines[0],'测试称呼，继续加油。');assert.equal(BrowserWindow.getAllWindows().length,1);await capture('inline-dialogue-en.png');await js(`document.querySelector('#dialogue-second-presets').scrollIntoView({block:'end'})`);await capture('dialogue-presets-en.png');await js(`document.querySelector('#dialogue-first').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);await delay(80);await win.webContents.insertText('测试草稿');await js(`document.querySelector('#dialogue-cancel').click()`);assert.match(win.getTitle(),/Text editing/);assert.equal(await js(`document.querySelector('#dialogue-first').value`),JSON.parse(fs.readFileSync(path.join(data,'dialogue-preferences.json'),'utf8')).lines[0]);
+  assert.equal(savedDialogue.lines[1],oldDialogue.lines[1],'Saving the first line must preserve the second template');
   await js(`document.querySelector('#appearance-tab').click()`);await capture('card-appearance-en.png');assert.equal(await js(`document.querySelector('.palette-choice strong').textContent`),'Klein Blue');
   await js(`document.querySelector('#panel-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))`);await delay(100);assert.deepEqual(saved(),{width:640,height:720,language:'en-US',dockBottomRight:false});
   dimensions={width:320,height:250};send();await delay(100);for(const r of state().region)assert.ok(r.x>=8&&r.y>=8&&r.x+r.width<=296&&r.y+r.height<=226);assert.deepEqual(saved(),{width:640,height:720,language:'en-US',dockBottomRight:false});dimensions={width:1200,height:1000};send();await delay(100);
   await js(`document.querySelector('#character-tab').click()`);
   const panelBeforeCompact=state().region[1];
+  // Free positioning still scales to the host relative to its display.
+  const workArea=require('electron').screen.getDisplayMatching(win.getBounds()).workAreaSize;
+  const residentScale=Math.min(1,dimensions.width/workArea.width,dimensions.height/workArea.height);
   await js(`document.querySelector('#compact-only').click()`);
   await waitFor(`document.querySelector('#character-stage').hidden===true`);
-  assert.equal(state().region[0].height,52);assert.deepEqual(state().region[1],panelBeforeCompact);
+  assert.equal(state().region[0].height,Math.round(52*residentScale));assert.deepEqual(state().region[1],panelBeforeCompact);
   await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true});await delay(160);
   fs.writeFileSync(path.join(output,'bar-only.png'),(await win.webContents.capturePage(undefined,{stayHidden:true,stayAwake:true})).toPNG());
   await js(`document.querySelector('#compact-only').click()`);
   await waitFor(`document.querySelector('#character-stage').hidden===false`);
-  assert.equal(state().region[0].height,280);
+  assert.equal(state().region[0].height,Math.round(280*residentScale));
   assert.equal(await js(`document.querySelector('#keyboard-mode').getAttribute('aria-pressed')`),'true');
   await js(`document.querySelector('#character-tab').focus()`);
   await waitFor(`document.activeElement?.id==='character-tab'`);

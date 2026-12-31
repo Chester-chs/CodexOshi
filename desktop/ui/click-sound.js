@@ -12,6 +12,9 @@
     return samples;
   }
   function createPlayer(options={}){
+    // AudioContext.currentTime can stall when an output device sleeps. Debounce
+    // actual user gestures on a monotonic clock, and schedule fades on Web Audio.
+    const now=options.now||(()=>performance.now());
     let context=null,enabled=true,disposed=false,revision=0,resuming=null,lastPlayed=-Infinity,volume=100,sourceUrl=null,builtin=null;
     const voices=new Set(),customBuffers=new Map();
     function getContext(){
@@ -55,7 +58,7 @@
     }
     async function play(){
       if(!enabled||disposed||volume===0)return false;
-      const request=++revision;let voice;
+      const request=++revision,clickedAt=now();let voice;
       try{
         // Context creation/resume happens inside the pointer gesture, not at startup.
         getContext();
@@ -65,11 +68,11 @@
         }
         let selected=builtinBuffer();
         if(sourceUrl)try{selected=await prepare(sourceUrl);}catch(error){options.onError?.(error);}
-        if(disposed||!enabled||volume===0||request!==revision||context.state!=='running'||context.currentTime-lastPlayed<.04)return false;
+        if(disposed||!enabled||volume===0||request!==revision||context.state!=='running'||clickedAt-lastPlayed<40)return false;
         for(const previous of voices)stop(previous);
         const source=context.createBufferSource(),gain=context.createGain();voice={source,gain,stopping:false};
         gain.gain.value=volume/100;source.buffer=selected;source.connect(gain);gain.connect(context.destination);source.onended=()=>finish(voice);
-        voices.add(voice);source.start();lastPlayed=context.currentTime;return true;
+        voices.add(voice);source.start();lastPlayed=clickedAt;return true;
       }catch{if(voice)finish(voice);return false;}
     }
     function setEnabled(value){if(enabled===Boolean(value))return;enabled=Boolean(value);revision++;if(!enabled)for(const voice of voices)stop(voice);}

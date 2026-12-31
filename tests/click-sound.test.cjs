@@ -6,7 +6,7 @@ function audioFixture(state='running',options={}){
     createBuffer(channels,length,rate){const data=new Float32Array(length);return {length,sampleRate:rate,getChannelData:()=>data};},
     createGain(){const gain={gain:{value:1,setValueAtTime(value){this.value=value;},cancelScheduledValues(){},linearRampToValueAtTime(){}},connect(){},disconnect(){}};gains.push(gain);return gain;},
     createBufferSource(){const voice={started:0,stopped:0,connect(){},disconnect(){},start(){this.started++;},stop(){this.stopped++;}};voices.push(voice);return voice;}};
-  const player=sound().createPlayer({...options,createContext:()=>{if(context.state==='closed'){context.state='running';context.currentTime=0;}contexts.push(context);return context;}});
+  const player=sound().createPlayer({now:()=>context.currentTime*1000,...options,createContext:()=>{if(context.state==='closed'){context.state='running';context.currentTime=0;}contexts.push(context);return context;}});
   return {player,context,voices,contexts,gains,resume:()=>finishResume()};
 }
 test('local chime is short, quiet and fades to silence at both boundaries',()=>{
@@ -27,6 +27,17 @@ test('context stays lazy; mute suppresses playback and stops an existing note',a
 test('rapid clicks do not stack louder notes and normal clicks replay',async()=>{
   const f=audioFixture();await f.player.play();assert.equal(await f.player.play(),false);assert.equal(f.voices.length,1);
   f.context.currentTime+=.1;assert.equal(await f.player.play(),true);assert.equal(f.voices.length,2);assert.ok(f.voices[0].stopped);assert.equal(f.contexts.length,1);
+});
+test('a temporarily stationary audio clock cannot suppress later distinct clicks',async()=>{
+  let milliseconds=1000;
+  const f=audioFixture('running',{now:()=>milliseconds});
+  assert.equal(await f.player.play(),true);
+  milliseconds+=20;
+  assert.equal(await f.player.play(),false);
+  milliseconds+=160;
+  assert.equal(await f.player.play(),true);
+  assert.equal(f.voices.length,2);
+  assert.equal(f.voices[0].stopped,1);
 });
 test('muting while audio resumes cannot emit a late chime',async()=>{
   const f=audioFixture('suspended'),playing=f.player.play();f.player.setEnabled(false);f.resume();assert.equal(await playing,false);assert.equal(f.voices.length,0);

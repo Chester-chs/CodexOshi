@@ -14,15 +14,72 @@ function residentSize(requested,width,height,docked=true,reference={width:1280,h
 }
 // UI Automation reports client-relative physical bounds. Normalize against its
 // sampled viewport, including while a fresh measurement follows a host resize.
-function inputInset(height,width,requested,composer){
-  if(!composer||!requested||!['x','y','width','height','viewportWidth','viewportHeight'].every(k=>Number.isFinite(composer[k]))||
+function composerBox(height,width,composer){
+  if(!composer||!['x','y','width','height','viewportWidth','viewportHeight'].every(k=>Number.isFinite(composer[k]))||
     composer.x<0||composer.y<0||composer.width<=0||composer.height<=0||composer.viewportWidth<=0||composer.viewportHeight<=0||
-    composer.x+composer.width>composer.viewportWidth+1||composer.y+composer.height>composer.viewportHeight+1)return EDGE;
-  const box={x:composer.x*width/composer.viewportWidth,y:composer.y*height/composer.viewportHeight,
+    composer.x+composer.width>composer.viewportWidth+1||composer.y+composer.height>composer.viewportHeight+1)return null;
+  return {x:composer.x*width/composer.viewportWidth,y:composer.y*height/composer.viewportHeight,
     width:composer.width*width/composer.viewportWidth,height:composer.height*height/composer.viewportHeight};
+}
+function inputInset(height,width,requested,composer,surface){
+  const box=composerBox(height,width,composer);
+  if(!box||!requested)return EDGE;
   const r=layout(null,width,height,false,0,requested).regions[0],gap=12;
-  const overlaps=r.x<box.x+box.width&&r.x+r.width>box.x&&r.y<box.y+box.height&&r.y+r.height>box.y;
+  const overlaps=projectSurface(r,surface).some((part,i)=>part.x<box.x+box.width&&part.x+part.width>box.x&&
+    part.y<box.y+box.height&&part.y+part.height>box.y&&(i>0||surface?.animated||maskIntersects(surface,part,box)));
   return overlaps?Math.max(EDGE,Math.ceil(height-box.y+gap)):EDGE;
+}
+// A multiline editor can leave too little room for a scaled portrait. Reserve
+// a real click target in the largest clear strip. Never persist this fallback.
+function compactSpace(width,height,composer){
+  const box=composerBox(height,width,composer);
+  if(!box||width<EDGE+126||height<EDGE+14)return null;
+  const w=126,right=width-EDGE,bottom=height-EDGE;
+  const above=Math.floor(box.y)-2,below=bottom-Math.ceil(box.y+box.height)-2;
+  const left=Math.floor(box.x)-2;
+  if(right-w>=box.x+box.width+2&&bottom>=42)return {x:right-w,y:bottom-42,width:w,height:42};
+  if(above>=42)return {x:right-w,y:above-42,width:w,height:42};
+  if(below>=42)return {x:right-w,y:bottom-42,width:w,height:42};
+  if(left>=w&&bottom>=42)return {x:left-w,y:bottom-42,width:w,height:42};
+  if(above>=14&&above>=below)return {x:right-w,y:0,width:w,height:above};
+  if(below>=14)return {x:right-w,y:bottom-below,width:w,height:below};
+  return null;
+}
+// Use the same fractional fit and right alignment as resident-content. Empty
+// canvas gutters are neither part of the footer nor a reason to move the pet.
+function projectSurface(r,surface,alignRight=true){
+  if(!surface)return [r];
+  const scale=Math.min(r.width/surface.width,r.height/surface.height);
+  const x=r.x+(alignRight?r.width-surface.width*scale:0);
+  return surface.parts.map(p=>({x:x+p.x*scale,y:r.y+p.y*scale,width:p.width*scale,height:p.height*scale}));
+}
+function maskIntersects(surface,art,box){
+  if(!surface?.mask)return true;
+  const {mask,source,mirrored}=surface;
+  const left=Math.max(0,(box.x-art.x)/art.width),right=Math.min(1,(box.x+box.width-art.x)/art.width);
+  const top=Math.max(0,(box.y-art.y)/art.height),bottom=Math.min(1,(box.y+box.height-art.y)/art.height);
+  const col=t=>(source.x+t*source.width)/mask.step,row=t=>(source.y+t*source.height)/mask.step;
+  const x0=Math.floor(col(mirrored?1-right:left)),x1=Math.min(mask.width,Math.ceil(col(mirrored?1-left:right)));
+  const y0=Math.floor(row(top)),y1=Math.min(mask.height,Math.ceil(row(bottom)));
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const i=y*mask.width+x;
+    if(mask.bits[i>>3]&(1<<(i&7)))return true;
+  }
+  return false;
+}
+function measuredSurface(value,base){
+  if(!value||value.width!==base.width||value.height!==base.height||typeof value.mirrored!=='boolean')return null;
+  const {art,source,footer,mask}=value;
+  const valid=(p,w,h)=>p&&[p.x,p.y,p.width,p.height].every(Number.isFinite)&&p.x>=-.001&&p.y>=-.001&&
+    p.width>0&&p.height>0&&p.x+p.width<=w+.001&&p.y+p.height<=h+.001;
+  const bar={x:footer?.x,y:base.height-46,width:footer?.width,height:42};
+  if(!valid(art,base.width,base.height-52)||!valid(bar,base.width,base.height)||!valid(source,1024,1024))return null;
+  if(mask){
+    if(![mask.width,mask.height,mask.step].every(n=>Number.isInteger(n)&&n>0)||
+      mask.width>256||mask.height>256||mask.step>4||!ArrayBuffer.isView(mask.bits)||mask.bits.BYTES_PER_ELEMENT!==1||
+      mask.bits.byteLength!==Math.ceil(mask.width*mask.height/8)||!valid(source,mask.width*mask.step,mask.height*mask.step))return null;
+  }
+  return {...base,mirrored:value.mirrored,animated:value.animated===true,parts:[art,bar],source,mask};
 }
 function shape(value,width,height,sizes=[SIZE]) {
   if(!Array.isArray(sizes)||!sizes.length||sizes.length>2||!sizes.every((s,i)=>{const cap=i?PANEL_LIMIT:ROLE_LIMIT;return s&&Number.isInteger(s.width)&&Number.isInteger(s.height)&&s.width>0&&s.height>0&&s.width<=cap.width&&s.height<=cap.height;}))return tiny();
@@ -71,4 +128,4 @@ function layout(widget,width,height,expanded=false,windowCount=0,requested=COMPA
   }
   return {widget:point,regions,sizes,expanded};
 }
-module.exports={shape,viewport,position,layout,snap,residentSize,inputInset,SIZE,COMPACT,PANEL,EDGE,ROLE_LIMIT,PANEL_LIMIT,MAX_AREA};
+module.exports={shape,viewport,position,layout,snap,residentSize,inputInset,compactSpace,projectSurface,maskIntersects,measuredSurface,SIZE,COMPACT,PANEL,EDGE,ROLE_LIMIT,PANEL_LIMIT,MAX_AREA};

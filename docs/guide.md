@@ -4,10 +4,10 @@
 
 ## Features
 
-- **Quota at a glance:** remaining percentage, progress bar, reset countdown, and available reset credits when returned by account data. The resident bar marks stale readings while retaining the last known percentage. CodexOshi displays reset credits; it does not spend them.
+- **Quota** shows the remaining percentage, a countdown and your local reset date and time. The last minute counts down in seconds. At the deadline, the widget waits for a new reading. A dot on a narrow bar indicates stale or pending data. Hover for details. CodexOshi only displays reset credits.
 - **Time-based token charts:** 24 hourly bars, 7 daily bars, or 30 daily bars, with the selected total and exact values. The current hour/day is still in progress.
 - **One image per character:** upload directly, switch characters, remove simple backgrounds, and adjust framing in a local preview. Legacy multi-image characters continue to work.
-- **Two click dialogues:** clicking the character always shows the first dialogue with reset information. Click the bubble to cycle between the two lines. Closing the bubble starts the sequence over. Edit both lines in the settings page or choose a preset.
+- **Character interaction** — press to gently squish the portrait and release to see it spring back. A click plays your sound and opens the first line. Click the bubble for the next line. Dragging or cancelling keeps it silent. Built-in lines follow the interface language. Your own text stays as written.
 - **Click sound:** Starlight duo is the default sound. Under **CodexOshi Settings → Character → Click sound**, preview it or upload your own sound, with volume adjustable from 0–100%. Switching back to the default retains your uploaded sound. WAV, MP3, OGG, M4A and FLAC clips up to 30 seconds / 10 MiB are supported; files and choices stay on this computer.
 - **Character controls:** height and width sit together, each with a slider and numeric input. Restore defaults returns to height 280, automatic width, and centered framing. The progress bar stays below the character.
 - **Window following:** click the pin beside the settings gear; a highlighted pin means fixed mode is on. The character sits near the lower-right corner, with 24 px right and bottom margins. On Windows, if it overlaps the input box, it moves just above it; when there is room again, it returns to the corner. The portrait and quota bar shrink together as the Codex window gets smaller, including bar-only mode. Pinning only changes placement; toggling it does not change the current size. The width control visibly changes the character's width while preserving its proportions. Turn off pinning to drag the character; it faces inward when moved across the window midpoint.
@@ -49,7 +49,7 @@ These are English CodexOshi UI captures with synthetic quota/token values. The o
 - An internet connection during installation: the installer includes a private copy of Node.js 24 and downloads Electron. It does not modify your system-wide Node installation or PATH.
 - Network access for account quota reads and update checks. No separate API key is required.
 
-MSVC, C++ native modules, and an additional C# SDK are not required. macOS and Linux are not supported by this implementation.
+The Windows installer does not need MSVC or an additional C# SDK. The [experimental macOS port](../README.macOS.md) uses a separate manual setup and update process. Linux is unsupported.
 
 **No separate Git or Node.js installation is needed for the full Windows installer.** If you already have Node.js 24+ with npm and Git, the smaller ZIP installer uses those existing tools.
 
@@ -69,7 +69,7 @@ The installer keeps its own Node.js copy under the CodexOshi data directory. It 
 2. Double-click **Install-CodexOshi.cmd**. It checks your tools, clones the pinned release, verifies the exact commit, and runs CodexOshi's installer. It still downloads Electron and needs an internet connection.
 3. Fully quit and reopen Codex, then start a new chat.
 
-This ZIP does not bundle Node.js. It will stop if an existing CodexOshi source folder is present; use the in-app update button for an existing installation.
+Keep the extracted files together. If a download failed or you previously uninstalled CodexOshi, rerun the latest EXE or ZIP installer. Setup checks the existing installation and preserves your characters, settings and source changes. It stops if it cannot identify a directory or another update is running. If Codex reports that files are in use, fully exit Codex and retry.
 
 ### Option 3: ask Codex to install it
 
@@ -102,7 +102,7 @@ Installation also enables Windows login startup by default. To skip that, add `-
 
 ## Updates
 
-Open **CodexOshi Settings → Quota** and scroll to **Updates**. Use **Check for updates** or the **Check automatically** toggle. Automatic checks run every six hours while CodexOshi is enabled and the Codex window is visible. A new release can produce a silent system notification and a dot beside the gear.
+Open **CodexOshi Settings → Quota** and scroll to **Updates**. Use **Check for updates** or the **Check automatically** toggle. Automatic checks run every six hours when the widget is active. A new release can produce a silent notification and a dot beside the gear.
 
 ![One-click update in CodexOshi Settings (synthetic version numbers)](images/updates-0.3.8-en.png)
 
@@ -120,20 +120,25 @@ The switch state is saved across restarts. This is CodexOshi's own overlay contr
 
 ![Small switch while the widget is off](images/codi-switch-off.png)
 
-To stop the entire background monitor, including the small switch, or start it again, use PowerShell:
+## Stop, start or uninstall on Windows
+
+An in-app update may leave an older copy in the original source folder. To use the current maintenance scripts, download **Source code (zip)** from the [latest release](https://github.com/Chester-chs/CodexOshi/releases/latest), extract it, and open PowerShell in the folder containing `package.json`. Use the same Windows account and `CODEX_HOME` as during installation. Run only the command you need.
 
 ```powershell
-# Start the monitor; the saved visible-switch state is preserved
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugins\codex-quota-widget\scripts\start.ps1"
-
-# Stop the monitor; keep your characters and settings
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugins\codex-quota-widget\scripts\stop.ps1"
+# Stop the monitor and keep user data
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop.ps1
 ```
 
-Stopping persists the monitor's disabled state; starting enables it again. To uninstall, run the following. It removes CodexOshi's login task and plugin entry and retains user data:
+To start it again, run the startup script in the original installation folder.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugins\codex-quota-widget\scripts\uninstall.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugins\codex-quota-widget\scripts\start.ps1"
+```
+
+To uninstall, fully exit Codex and run this command from the extracted release. It checks the installation and removes the registered plugin and login task. Local artwork, settings and source files are retained.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1
 ```
 
 ## Using CodexOshi
@@ -142,7 +147,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\plugin
 2. Click the character for a dialogue bubble. Click the gear to open settings.
 3. In **Character**, click **Upload portrait**. No separate create action is needed. Height and width can be entered directly; invalid values do not replace the last valid setting.
 4. Drag the processed preview to reposition the visible portion. Changing character dimensions keeps the open settings card stable.
-5. Edit the two dialogue lines in the same page. `{重置时间}` inserts a duration such as `3d 21h`; write the surrounding sentence yourself. Presets remain editable and take effect after saving.
+5. Edit both lines on the same page. Use `{resetTime}` or `{重置时间}` to insert a duration such as `3d 21h`. Presets remain editable and take effect after saving.
 6. In **Appearance**, select a theme or customize its background and accent. Text and selected controls use adjusted contrast colors for readability.
 
 Quota colors retain their thresholds: normal above 20%, orange above 10% through 20%, and red at 10% or below. The character image does not change with quota.
@@ -153,7 +158,8 @@ Quota colors retain their thresholds: normal above 20%, orange above 10% through
 - **Update requests:** reads the fixed public GitHub repository. Clicking Update now downloads the repository archive and, only when dependencies change, the required runtime packages. Codex tokens, conversations, and artwork are never sent to these services. CodexOshi does not need a GitHub login.
 - **Local images:** PNG, JPEG, WebP, GIF, and BMP are checked by content, up to 10 MiB and 4096 pixels per side. HEIC is unsupported. Import copies the original; replacement preserves earlier copies. No image upload endpoint is used.
 - **Legacy characters:** an explicit single portrait takes priority. Otherwise, the first available image in `ready > tired > low > exhausted` order is used. Reading does not delete old images or rewrite their settings.
-- **Token scope:** charts summarize token-count increments in this computer's existing Codex session files. They are not official account-wide totals and exclude deleted sessions and other computers. Indexing or partial-coverage notices identify incomplete data.
+- **Token scope** covers local `.jsonl` and `.jsonl.zst` session files. Matching plain and compressed copies count once. The first index rebuild can take time. Unreadable, damaged or oversized archives show partial coverage. Totals exclude deleted sessions and other computers.
+- **Background activity** pauses on Windows when you switch away from Codex or minimize it. New quota requests stop, and token indexing resumes when you return. In-flight requests can finish.
 - **Quota freshness:** failed reads retain available data with an age/status indication. An elapsed reset deadline does not fabricate a restored quota. Unavailable reset-credit data remains unknown.
 - **Storage:** data lives under `<CODEX_HOME>\codex-quota-widget`, or `%USERPROFILE%\.codex\codex-quota-widget` when `CODEX_HOME` is unset. Source, plugin cache, and user data are separate. Authentication tokens are not written to widget diagnostics.
 

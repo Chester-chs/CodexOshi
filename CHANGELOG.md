@@ -4,6 +4,17 @@ This page records published CodexOshi versions. The project was called Codi thro
 
 这里记录已正式发布的 CodexOshi 版本；0.3.3 及以前的名称为 Codi。下载和安装请使用对应的 GitHub 发布页。
 
+## [0.3.15](https://github.com/Chester-chs/CodexOshi/releases/tag/v0.3.15) — 2026-12-31
+
+- Press the portrait for immediate feedback. It springs back on release while the bar stays still.
+- Count compressed session logs, avoid duplicate copies, and flag incomplete coverage. Pause polling and indexing while Codex is in the background.
+- Show local reset times and short countdowns. Localize built-in dialogue and clear unrelated account readings after a switch.
+- Keep transparent margins clear, preserve size after unpinning, and recover from interrupted Windows setup or reinstall.
+- 按下立绘立即反馈，松开回弹，额度条保持不动。
+- 统计压缩会话，避免重复计数，标记不完整数据。Codex 退到后台时暂停轮询和索引。
+- 显示本机重置时刻和分钟、秒倒计时。内置对话跟随语言，切换账号时清除不匹配的读数。
+- 修复透明留白误触、取消固定后尺寸变化和 Windows 安装中断后无法重试或重装的问题。
+
 ## [0.3.14](https://github.com/Chester-chs/CodexOshi/releases/tag/v0.3.14) — 2026-12-12
 
 - Size numeric percentages to the actual text so wide fonts can display `100%` in narrow bars.

@@ -1,7 +1,7 @@
 const button=document.getElementById('widget'),resident=document.getElementById('resident-content'),details=document.getElementById('details'),panelBody=document.getElementById('panel-body'),text=(value,args)=>window.uiText.t(value,args);
 let widgetPosition={x:8,y:8},start=null,moved=false,quota={windows:[]},width=160,tokens=null;
 let wheelEvents=0,scrollReportPending=false,layoutDragging=false,residentDocked=false;
-let feedbackAnimation,speechIndex=0,dialoguePreferences=window.dialogueModel.defaults();
+let feedbackAnimation,speechIndex=0,dialoguePreferences=window.dialogueModel.defaults(),inactive=false;
 const clickSound=window.codiSound.createPlayer();
 window.clickSoundPlayer=clickSound;
 window.addEventListener('pagehide',()=>clickSound.dispose());
@@ -19,10 +19,39 @@ async function switchCodi(enabled){
   finally{codiSwitch.disabled=codiLauncher.disabled=false;}
 }
 codiSwitch.addEventListener('click',()=>switchCodi(false));codiLauncher.addEventListener('click',()=>switchCodi(true));
-function clickFeedback(){
-  feedbackAnimation?.cancel();
-  const animation=document.getElementById('character-canvas').animate([{transform:'scale(1)'},{transform:'scale(.96)',offset:.35},{transform:'scale(1)'}],{duration:220,easing:'ease-out'});
-  feedbackAnimation=animation;animation.onfinish=()=>{if(feedbackAnimation===animation)feedbackAnimation=null;};
+// Only animate the painted canvas. Layout, left-facing mirror and controls stay put.
+const portraitCanvas=document.getElementById('character-canvas');
+function cancelFeedback(){
+  feedbackAnimation?.cancel();feedbackAnimation=null;
+}
+function pressPortrait(){
+  const prior=feedbackAnimation?getComputedStyle(portraitCanvas).transform:'none';
+  cancelFeedback();
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frames=reduced?[{opacity:1},{opacity:.78}]:
+    [{transform:prior},{transform:'scale('+ (portraitCanvas.dataset.pressWidth||1.05) +', .88)'}];
+  feedbackAnimation=portraitCanvas.animate(frames,{duration:75,fill:'forwards',easing:'cubic-bezier(.2,.8,.3,1)'});
+}
+function releasePortrait(){
+  const press=feedbackAnimation;if(!press)return;
+  // Complete a fast tap and the spring on one timeline. A delayed animation
+  // event (for example after a window switch) must never leave the pet pressed.
+  const left=Math.max(0,75-(press.currentTime||0)),duration=220+left;
+  const pressed=press.effect.getKeyframes().at(-1),reduced=pressed.opacity!==undefined;
+  const state=getComputedStyle(portraitCanvas);
+  const frames=left?[{...(reduced?{opacity:state.opacity}:{transform:state.transform}),
+    offset:0,easing:'cubic-bezier(.2,.8,.3,1)'}]:[];
+  if(reduced)frames.push({opacity:.78,offset:left/duration,easing:'ease-out'},{opacity:1});
+  else{
+    const height=portraitCanvas.dataset.reboundHeight||1;
+    frames.push({transform:pressed.transform,offset:left/duration,easing:'cubic-bezier(.25,.65,.35,1)'},
+      {transform:'scale(.995, '+height+')',offset:(left+134)/duration,easing:'ease-in-out'},
+      {transform:'scale(1, 1)'});
+  }
+  press.cancel();
+  const release=portraitCanvas.animate(frames,{duration});
+  feedbackAnimation=release;
+  release.onfinish=()=>{if(feedbackAnimation===release)feedbackAnimation=null;};
 }
 function reportScroll(){
   if(scrollReportPending)return;scrollReportPending=true;
@@ -38,28 +67,29 @@ window.widget.layout(value=>{
   window.codiEnabled=value.widgetEnabled!==false;button.hidden=!window.codiEnabled;codiLauncher.hidden=window.codiEnabled;
   clickSound.setEnabled(window.codiEnabled&&value.panelPreferences?.clickSoundEnabled!==false);
   codiSwitch.setAttribute('aria-checked',String(window.codiEnabled));codiLauncher.setAttribute('aria-checked',String(window.codiEnabled));
-  if(!window.codiEnabled){feedbackAnimation?.cancel();details.hidden=true;speech.hidden=true;keyboardButton.setAttribute('aria-pressed','false');rectangle(codiLauncher,value.regions[0]);return;}
+  if(!window.codiEnabled){cancelPress();details.hidden=true;speech.hidden=true;keyboardButton.setAttribute('aria-pressed','false');rectangle(codiLauncher,value.regions[0]);return;}
   widgetPosition=value.widget;width=value.regions[0].width;rectangle(button,value.regions[0]);
-  const stage=document.getElementById('character-stage'),compactOnly=value.panelPreferences?.compactOnly===true;
+  const stage=document.getElementById('character-stage'),compactOnly=value.temporaryBar||value.panelPreferences?.compactOnly===true;
+  button.toggleAttribute('data-mini',Boolean(value.temporaryBar));
   // The hidden canvas cannot recompute the previous portrait's inline bounds.
   if(compactOnly&&!stage.hidden)Object.assign(resident.querySelector('.compact-line').style,{left:'',right:'',width:''});
   stage.hidden=compactOnly;
-  const base=value.residentSize||value.regions[0],scale=Math.min(value.regions[0].width/base.width,value.regions[0].height/base.height);
+  const base=value.temporaryBar?value.regions[0]:value.residentSize||value.regions[0],scale=Math.min(value.regions[0].width/base.width,value.regions[0].height/base.height);
   width=base.width;
   resident.style.width=base.width+'px';resident.style.height=base.height+'px';resident.style.transform=`scale(${scale})`;residentDocked=Boolean(value.docked);button.style.cursor=residentDocked?'pointer':'grab';
   const alignRight=!Boolean(value.mirrored);
   resident.style.left=(alignRight?value.regions[0].width-base.width*scale:0)+'px';
-  document.getElementById('character-canvas').style.transformOrigin=alignRight?'100% 60%':'50% 60%';
   layoutDragging=Boolean(value.dragging);
   stage.style.transform=value.mirrored?'scaleX(-1)':'none';
-  window.resizeCharacter?.(base.width,base.height,alignRight,Boolean(value.mirrored));
+  if(!compactOnly)window.resizeCharacter?.(base.width,base.height,alignRight,Boolean(value.mirrored));
   const opening=value.expanded&&details.hidden;
   if(opening)selectTab('quota');
   details.hidden=!value.expanded;
+  window.updatePortraitActivity?.();
   if(value.expanded)rectangle(details,value.regions[1]);
   keyboardButton.setAttribute('aria-pressed',String(Boolean(value.expanded&&value.keyboardMode)));
   if(opening&&value.keyboardMode)document.querySelector('nav [aria-selected="true"]').focus();
-  speech.hidden=!value.speechVisible;if(value.speechVisible){rectangle(speech,value.regions[1]);speechIndex=value.speechIndex;dialoguePreferences=value.dialoguePreferences||dialoguePreferences;renderSpeech();}
+  speech.hidden=!value.speechVisible;if(value.speechVisible){rectangle(speech,value.regions[1]);speechIndex=value.speechIndex;dialoguePreferences=value.dialoguePreferences||dialoguePreferences;}
   if(!layoutDragging&&!value.resizing){render();reportScroll();}
 });
 window.widget.quota(value=>{quota=value;render();});
@@ -70,7 +100,7 @@ function selectTab(name){
     document.getElementById(tab+'-panel').hidden=tab!==name;
     const button=document.getElementById(tab+'-tab');button.setAttribute('aria-selected',String(tab===name));button.tabIndex=tab===name?0:-1;
   }
-  panelBody.scrollTop=0;reportScroll();if(name==='token')window.widget.readTokens();
+  panelBody.scrollTop=0;reportScroll();window.updatePortraitActivity?.();if(name==='token')window.widget.readTokens();
 }
 for(const name of ['quota','token','character','appearance'])document.getElementById(name+'-tab').addEventListener('click',()=>selectTab(name));
 document.querySelector('nav[role="tablist"]').addEventListener('keydown',event=>{
@@ -93,46 +123,51 @@ gear.addEventListener('pointerdown',event=>event.stopPropagation());
 const pinControl=document.getElementById('pin-control');
 for(const type of ['pointerdown','pointerup','click'])pinControl.addEventListener(type,event=>event.stopPropagation());
 gear.addEventListener('click',event=>{event.stopPropagation();window.widget.openSettings();});
-function renderSpeech(){
+function renderSpeech(now){
   if(speech.hidden)return;
   const dialogueOnly=speechIndex===1;
   speech.classList.toggle('dialogue-only',dialogueOnly);
   document.querySelector('.speech-data').hidden=dialogueOnly;
-  const view=window.dialogueModel.present(dialoguePreferences,speechIndex,quota,Date.now(),window.uiText.language);
+  const view=window.dialogueModel.present(dialoguePreferences,speechIndex,quota,now,window.uiText.language);
   document.getElementById('speech-text').textContent=view.line;
-  document.getElementById('speech-reset').textContent=view.reset;
-  document.getElementById('speech-reset').hidden=dialoguePreferences.lines[speechIndex===1?1:0].includes('{重置时间}');
+  document.getElementById('speech-reset').textContent=view.resetHint;
+  document.getElementById('speech-reset').hidden=!view.resetHint;
   document.getElementById('speech-credits').textContent=text('重置卡：{count} 次',{count:view.count})+(view.stale?' · '+text('数据待更新'):'');
 }
 document.getElementById('position-reset').addEventListener('click',()=>window.widget.resetPosition());
 function bar(track,fill,remaining,tone){track.className='track '+tone;fill.style.width=(remaining??0)+'%';}
 function render(){
-  if(layoutDragging||!window.codiEnabled)return;renderSpeech();
-  const view=window.quotaView.present(quota,width,Date.now(),window.uiText.language);
+  if(inactive||layoutDragging||!window.codiEnabled)return;
+  const now=Date.now();renderSpeech(now);
+  const view=window.quotaView.present(quota,width,now,window.uiText.language);
   if(!document.getElementById('character-stage').hidden)window.renderCharacter?.(quota);
   document.getElementById('window-label').textContent=view.compact.label;
-  button.setAttribute('aria-label',text('{label}，剩余 {value}，点击对话，拖动移动',{label:view.compact.label,value:view.compact.text})+(view.compact.stale?' · '+text('数据待更新'):''));
+  button.setAttribute('aria-label',text('{label}，剩余 {value}，点击对话，拖动移动',{label:view.compact.label,value:view.compact.text})+(view.compact.stale?' · '+view.compact.statusText:''));
   const status=document.getElementById('status');
   status.textContent=view.compact.text;
   status.classList.toggle('is-percent',Number.isFinite(view.compact.remainingPercent));
-  const freshness=document.getElementById('freshness');freshness.hidden=!view.compact.stale;freshness.textContent=view.compact.freshness;freshness.title=text('数据待更新');freshness.setAttribute('aria-label',text('数据待更新'));
+  const freshness=document.getElementById('freshness');freshness.hidden=!view.compact.stale;freshness.textContent=view.compact.freshness;freshness.title=view.compact.statusText;freshness.setAttribute('aria-label',view.compact.statusText);
   document.getElementById('compact-track').hidden=!view.showCompactBar;
   bar(document.getElementById('compact-track'),document.getElementById('compact-fill'),view.compact.remainingPercent,view.compact.tone);
-  button.title=view.compact.label+' · '+text(view.compact.stale?'数据待更新':'实时额度');
+  button.title=view.compact.label+' · '+view.compact.statusText;
   const cards=document.getElementById('cards');cards.replaceChildren();
   if(view.empty){const empty=document.createElement('p');empty.textContent=view.empty;cards.append(empty);}
   for(const card of view.cards){
     const article=document.createElement('article'),title=document.createElement('strong'),row=document.createElement('div'),reset=document.createElement('span'),remaining=document.createElement('strong'),track=document.createElement('div'),fill=document.createElement('div');
     title.textContent=card.label;row.className='card-row';reset.textContent=card.resetText;
+    if(card.resetLocalText){
+      const local=document.createElement('small');local.textContent=card.resetLocalText;local.className='reset-local';
+      reset.append(local);
+    }
     remaining.className='quota-remaining';
     const parts=text('剩余 {value}',{value:'\uFFFC'}).split('\uFFFC'),number=document.createElement('span');
     number.className='quota-percent';number.textContent=card.percentText;remaining.append(parts[0],number,parts[1]||'');
     row.append(reset,remaining);fill.className='fill';track.append(fill);bar(track,fill,card.remainingPercent,card.tone);article.append(title,row,track);cards.append(article);
   }
-  const age=Number.isFinite(quota.observedAt)?Math.max(0,Math.floor((Date.now()-quota.observedAt)/1000)):null;
+  const age=Number.isFinite(quota.observedAt)?Math.max(0,Math.floor((now-quota.observedAt)/1000)):null;
   const ageText=age===null?text('尚未更新'):age<60?text('{value} 秒前更新',{value:age}):text('{value} 分钟前更新',{value:Math.floor(age/60)});
   const source={http:'接口',local:'本地额度快照',rpc:'额度 RPC',none:'暂无来源'}[quota.source] || '暂无来源';
-  document.getElementById('metadata').textContent=text('套餐：{plan} · {source}',{plan:quota.planType||text('未知'),source:text(source)})+'\n'+ageText+(quota.stale?' · '+text('数据待更新'):'');
+  document.getElementById('metadata').textContent=text('套餐：{plan} · {source}',{plan:quota.planType||text('未知'),source:text(source)})+'\n'+ageText+(view.statusText?' · '+view.statusText:'');
 }
 function renderTokens(){
   const coverage=window.quotaView.presentTokens(tokens,window.uiText.language),view=window.tokenChart.presentSeries(tokens,tokenPeriod,window.uiText.language),chart=document.getElementById('token-chart'),exact=document.getElementById('token-exact-values');chart.replaceChildren();exact.replaceChildren();
@@ -160,16 +195,42 @@ function renderTokens(){
 }
 for(const period of document.querySelectorAll('[data-period]'))period.addEventListener('click',()=>{tokenPeriod=period.dataset.period;for(const p of document.querySelectorAll('[data-period]'))p.setAttribute('aria-pressed',String(p===period));renderTokens();});
 button.addEventListener('pointerdown',event=>{
-  if(event.button!==0)return;
+  if(event.button!==0||start||inactive||!window.codiEnabled)return;
   event.preventDefault();button.setPointerCapture(event.pointerId);
-  start={x:event.clientX,y:event.clientY,left:widgetPosition.x,top:widgetPosition.y,portrait:Boolean(event.target.closest('#character-stage'))};moved=false;
+  start={id:event.pointerId,x:event.clientX,y:event.clientY,left:widgetPosition.x,top:widgetPosition.y,portrait:Boolean(event.target.closest('#character-stage'))};moved=false;
+  if(start.portrait)pressPortrait();
+  window.widget.gesture({type:'hold'});
 });
 button.addEventListener('pointermove',event=>{
-  if(!start)return;
+  if(!start||event.pointerId!==start.id)return;
   const dx=event.clientX-start.x,dy=event.clientY-start.y;
   if(Math.abs(dx)+Math.abs(dy)>3)moved=true;
   if(moved&&!residentDocked)window.widget.gesture({type:'drag',x:start.left+dx,y:start.top+dy});
 });
-function end(event){if(!start)return;if(!moved&&event.type==='pointerup'){clickFeedback();if(start.portrait)void clickSound.play();window.widget.gesture({type:'click'});}window.widget.gesture({type:'end'});start=null;}
+function end(event){
+  if(!start||event.pointerId!==start.id)return;
+  const down=start;start=null;
+  if(event.type==='pointerup'){
+    if(down.portrait)releasePortrait();
+    if(!moved&&Math.abs(event.clientX-down.x)+Math.abs(event.clientY-down.y)<=3){
+      if(down.portrait)void clickSound.play();
+      window.widget.gesture({type:'click'});
+    }
+  }else cancelFeedback();
+  window.widget.gesture({type:'end'});
+}
+function cancelPress(){
+  cancelFeedback();
+  if(!start)return;
+  const id=start.id;start=null;
+  if(button.hasPointerCapture(id))button.releasePointerCapture(id);
+  window.widget.gesture({type:'end'});
+}
 button.addEventListener('pointerup',end);button.addEventListener('pointercancel',end);button.addEventListener('lostpointercapture',end);
+window.widget.activity?.(active=>{
+  inactive=!active;
+  if(inactive)cancelPress();else render();
+  window.pausePortraits?.(inactive);
+});
+window.addEventListener('pagehide',cancelPress);
 window.addEventListener('languagechange',()=>{render();renderTokens();});setInterval(render,1000);render();renderTokens();

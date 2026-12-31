@@ -12,17 +12,46 @@
     $('character-width').value=reportedWidth;displayNumber('character-width-value',reportedWidth);
     if(key!==lastSize){lastSize=key;window.widget.characterSize(value);}
   }
+  let lastSurface='',lastMask=null;
   function sizeFooter(frame){
     const canvas=$('character-canvas'),footer=document.querySelector('.compact-line');
     if(!footer||!canvas.clientWidth)return;
     const bounds=window.portraitGeometry.portraitFooter(frame,canvas.width,canvas.clientWidth,dockRight);
     if(mirrored&&!dockRight)bounds.x=canvas.clientWidth-bounds.x-bounds.width;
     Object.assign(footer.style,{left:bounds.x+'px',right:'auto',width:bounds.width+'px'});
+    if(!frame||!canvas.clientHeight||!frame.width||!frame.height)return;
+    const sx=canvas.clientWidth/canvas.width,sy=canvas.clientHeight/canvas.height;
+    // Keep the feet planted, including when the art is letterboxed or flipped.
+    // Shift the anchor towards a flush edge instead of clipping the expansion.
+    const grow=Math.min(.05,Math.max(0,canvas.width/frame.width-1));
+    const center=frame.x+frame.width/2;
+    const origin=grow?Math.max(frame.x+frame.width-(canvas.width-frame.x-frame.width)/grow,
+      Math.min(center,frame.x+frame.x/grow)):center;
+    canvas.style.transformOrigin=(origin*sx)+'px '+((frame.y+frame.height)*sy)+'px';
+    canvas.dataset.pressWidth=String(1+grow);
+    // Reserve a source pixel for filtering. A full-height portrait may have
+    // very little headroom, especially at high DPI or after a custom pan.
+    canvas.dataset.reboundHeight=String(1+Math.min(.012,Math.max(0,(frame.y-1.5)/frame.height)));
+    const source=frame.source||{x:0,y:0,width:live.bitmap.width,height:live.bitmap.height};
+    const art={x:(mirrored?canvas.width-frame.x-frame.width:frame.x)*sx,y:frame.y*sy,width:frame.width*sx,height:frame.height*sy};
+    const surface={width:canvas.clientWidth,height:canvas.clientHeight+52,mirrored,animated:live.animated,art,source,footer:bounds};
+    const key=JSON.stringify(surface);
+    if(key!==lastSurface||lastMask!==live.mask){
+      lastSurface=key;lastMask=live.mask;
+      window.widget.characterSurface?.({...surface,mask:live.mask});
+    }
   }
   const live=new LocalImagePlayer($('character-canvas'),()=>{},value=>{content=value;reportSize(characterView.characterView(active()));},sizeFooter),preview=new LocalImagePlayer($('character-processed'),(text,bad)=>{$('character-processing').dataset.i18n=text;$('character-processing').textContent=window.uiText.t(text);if(bad)error(text);});
+  let paused=false;
+  window.pausePortraits=value=>{
+    paused=value;
+    live.pause(paused||$('character-stage').hidden);
+    preview.pause(paused||$('character-panel').hidden||$('details').hidden);
+  };
+  window.updatePortraitActivity=()=>window.pausePortraits(paused);
   window.resizeCharacter=(width,height,right=false,flip=false)=>{const changed=mirrored!==flip;dockRight=right;mirrored=flip;const scale=window.devicePixelRatio||1;live.resize(Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(window.portraitGeometry.stageHeight(height)*scale)),dockRight);if(changed)live.draw();};
   async function action(value){try{const q=await window.widget.characterAction({...value,language:window.uiText.language});if(!q.ok)error(q.error);else error('');return q;}catch{error('角色操作失败，请重试。');return {ok:false};}}
-  window.renderCharacter=()=>{if(window.codiEnabled===false)return;const view=characterView.characterView(active());live.frame(view.settings);live.load(view.url,view.settings.background);reportSize(view);};
+  window.renderCharacter=()=>{if(window.codiEnabled===false)return;const view=characterView.characterView(active());reportSize(view);live.load(view.url,view.settings.background);live.frame(view.settings);};
   function renderPreview(){const view=characterView.characterView(active());$('character-original').src=view.url;preview.frame(view.settings);preview.load(view.url,view.settings.background);}
   function render(){
     const role=active(),list=$('character-list');list.replaceChildren();if(!role){const hint=document.createElement('span');hint.textContent=window.uiText.t('上传立绘，即可添加角色');list.append(hint);}

@@ -2,7 +2,7 @@ const path=require('node:path');
 const {UpdateService}=require('../runtime/update-service.cjs');
 function installUpdates({win,data,ipcMain}){
   if(process.platform==='darwin'){
-    const state={status:'failed',error:'unsupported_installation',updatedAt:0};
+    const state={status:'manual',updatedAt:0};
     const valid=event=>!win.isDestroyed()&&event.sender===win.webContents;
     ipcMain.handle('update-read',event=>valid(event)?state:null);
     ipcMain.handle('update-start',event=>valid(event)?{ok:false,error:'unsupported_installation'}:{ok:false});
