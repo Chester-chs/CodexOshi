@@ -29,7 +29,7 @@ async function prepareRuntime({data,jobDir,appRoot,signal,execute=promisify(exec
   const runtime=path.join(jobDir,'runtime');await fsp.mkdir(runtime);
   for(const file of ['package.json','package-lock.json'])await fsp.copyFile(path.join(appRoot,file),path.join(runtime,file));
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
-  await execute(node,[path.join(path.dirname(node),'node_modules/npm/bin/npm-cli.js'),'--prefix',runtime,'--cache',path.join(data,'npm-cache'),'ci','--ignore-scripts','--no-audit','--no-fund'],{windowsHide:true,timeout:300000,maxBuffer:2*1024*1024,signal,env});
+  await execute(node,[path.join(path.dirname(node),'node_modules/npm/bin/npm-cli.js'),'--prefix',runtime,'--cache',path.join(data,'npm-cache'),'ci','--ignore-scripts','--include=dev','--no-audit','--no-fund'],{windowsHide:true,timeout:300000,maxBuffer:2*1024*1024,signal,env});
   await execute(node,[path.join(runtime,'node_modules/electron/install.js')],{windowsHide:true,timeout:300000,maxBuffer:1024*1024,signal,env});
   if(!fs.existsSync(path.join(runtime,electron)))throw fail('prepare_failed');
   return runtime;

@@ -201,18 +201,25 @@ button.addEventListener('pointerdown',event=>{
   if(start.portrait)pressPortrait();
   window.widget.gesture({type:'hold'});
 });
-button.addEventListener('pointermove',event=>{
+function movePress(event){
   if(!start||event.pointerId!==start.id)return;
   const dx=event.clientX-start.x,dy=event.clientY-start.y;
   if(Math.abs(dx)+Math.abs(dy)>3)moved=true;
-  if(moved&&!residentDocked)window.widget.gesture({type:'drag',x:start.left+dx,y:start.top+dy});
-});
+  if(moved&&!residentDocked&&(start.dx!==dx||start.dy!==dy)){
+    start.dx=dx;start.dy=dy;
+    window.widget.gesture({type:'drag',x:start.left+dx,y:start.top+dy});
+  }
+}
+button.addEventListener('pointermove',movePress);
 function end(event){
   if(!start||event.pointerId!==start.id)return;
+  // Chromium can coalesce the last move into pointerup on a fast drag.
+  // Never use coordinates from cancellation or lost pointer capture.
+  if(event.type==='pointerup')movePress(event);
   const down=start;start=null;
   if(event.type==='pointerup'){
     if(down.portrait)releasePortrait();
-    if(!moved&&Math.abs(event.clientX-down.x)+Math.abs(event.clientY-down.y)<=3){
+    if(!moved){
       if(down.portrait)void clickSound.play();
       window.widget.gesture({type:'click'});
     }

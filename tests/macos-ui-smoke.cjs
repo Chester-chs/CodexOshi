@@ -64,7 +64,7 @@ require('../desktop/main.cjs');
   const bar=()=>js("JSON.stringify(document.querySelector('.compact-line').getBoundingClientRect())");
   const point=()=>js("(()=>{const r=document.querySelector('#character-canvas').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()");
   win.focus();
-  const input=(type,p)=>wc.sendInputEvent({type,...p,button:'left',clickCount:1});
+  const input=(type,p,modifiers=[])=>wc.sendInputEvent({type,...p,button:'left',clickCount:1,modifiers});
   const at=await point(),position=await bar();
   input('mouseMove',at);input('mouseDown',at);
   await until(()=>js("document.querySelector('#character-canvas').getAnimations().some(a=>a.effect.getTiming().duration===75)"),'press feedback did not start');
@@ -92,9 +92,22 @@ require('../desktop/main.cjs');
   await js("document.querySelector('#resident-dock').click()");
   await until(()=>js("window.widget.panelPreferencesRead().then(p=>p.dockBottomRight===false)"),'unpin failed');
   assert.deepEqual(state().region[0],pinned);
+  await until(()=>js("document.querySelector('#widget').style.cursor==='grab' && !document.querySelector('#resident-dock').disabled"),'renderer did not unlock');
+  await js("window.dragEvents=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])document.addEventListener(type,e=>{window.dragEvents.push([type,e.target.id,e.clientX,e.clientY]);if(window.dragEvents.length>12)window.dragEvents.shift()},true)");
   const from=await point(),to={x:from.x-85,y:from.y-25};
-  input('mouseMove',from);input('mouseDown',from);input('mouseMove',to);input('mouseUp',to);
-  await until(()=>!state().dragging&&state().widget.x<pinned.x-40,'drag did not move the widget');
+  input('mouseMove',from);input('mouseDown',from);
+  input('mouseMove',to,['leftButtonDown']);input('mouseUp',to);
+  const checkDrag=async x=>{
+    try{await until(()=>!state().dragging&&state().widget.x===x,'drag lost the final pointer position');}
+    catch(error){console.error({expectedX:x,widget:state().widget,events:await js('window.dragEvents')});throw error;}
+  };
+  await checkDrag(pinned.x-85);
+  assert.equal(state().widget.y,pinned.y-25);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data,'position.json'),'utf8')),state().widget);
+  await until(()=>js("!document.querySelector('#resident-dock').disabled && document.querySelector('#widget').getBoundingClientRect().x==="+(pinned.x-85)),'drag did not settle');
+  const quick=await point();
+  input('mouseDown',quick);input('mouseUp',{...quick,x:quick.x-30});
+  await checkDrag(pinned.x-115);
   assert.equal(state().clicks,1,'drag counted as a click');
   observe({mode:'hidden'});
   await until(()=>!win.isVisible()&&paused>0,'hidden host did not pause');

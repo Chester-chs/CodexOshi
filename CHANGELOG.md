@@ -11,11 +11,13 @@ This page records published CodexOshi versions. The project was called Codi thro
 - Show local reset times and short countdowns. Localize built-in dialogue and clear unrelated account readings after a switch.
 - Keep transparent margins clear, preserve size after unpinning, and recover from interrupted Windows setup or reinstall.
 - Wait for the first window observation on macOS, hide the widget outside Codex and reconnect after observer failures.
+- Handle Windows short paths and install Electron even when npm defaults to production dependencies.
 - 按下立绘立即反馈，松开回弹，额度条保持不动。
 - 统计压缩会话，避免重复计数，标记不完整数据。Codex 退到后台时暂停轮询和索引。
 - 显示本机重置时刻和分钟、秒倒计时。内置对话跟随语言，切换账号时清除不匹配的读数。
 - 修复透明留白误触、取消固定后尺寸变化和 Windows 安装中断后无法重试或重装的问题。
 - macOS 启动时等待窗口定位，切换到其他应用时隐藏挂件，观察程序失联后自动重连。
+- 修复 Windows 短路径导致的启动和更新失败，以及 npm 生产模式下漏装 Electron 的问题。
 
 ## [0.3.14](https://github.com/Chester-chs/CodexOshi/releases/tag/v0.3.14) — 2026-12-12
 

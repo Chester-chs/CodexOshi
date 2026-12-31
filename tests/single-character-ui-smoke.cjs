@@ -64,6 +64,14 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms)),state=()=>JSON.parse(fs.readFil
   assert.equal((await metrics()).transform,'none');
   assert.equal(state().clicks,before.clicks+3,'one dialogue per click');
   assert.deepEqual((await metrics()).bar,idle.bar);
+  // A very quick drag can be coalesced into down/up with no pointermove.
+  const dragStart=state().widget,clicksBeforeDrag=state().clicks;
+  const drop={x:Math.round(r.x+r.width/2)-65,y:Math.round(r.y+r.height/2)-20};
+  input('mouseDown');win.webContents.sendInputEvent({type:'mouseUp',...drop,button:'left',clickCount:1});
+  await delay(200);
+  assert.equal(state().clicks,clicksBeforeDrag,'fast drag must not become a click');
+  assert.equal(state().widget.x,dragStart.x-65,'last pointer position must be applied on release');
+  await js('window.widget.resetPosition()');await delay(100);
   // Keep all existing settings; exercise the actual single upload button/dialog/IPC.
   dialog.showOpenDialog=async()=>({canceled:false,filePaths:[fixture]});await js(`window.widget.openSettings()`);await delay(150);await js(`document.querySelector('#character-tab').click();document.querySelector('.upload-character').click();`);await delay(400);
   const selectedName=JSON.parse(fs.readFileSync(path.join(data,'characters','active.json'),'utf8')).name,selectedRole=path.join(data,'characters',selectedName);assert.notEqual(selectedName,'白裙几何');
